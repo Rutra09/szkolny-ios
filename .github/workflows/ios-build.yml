@@ -1,0 +1,77 @@
+name: iOS Build & Test (AltStore IPA)
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  core-tests-and-ipa:
+    name: SwiftPM Tests & AltStore IPA Build
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+
+      - name: Run SzkolnyCore unit tests (SwiftPM)
+        run: swift test --enable-code-coverage
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned iphoneos Release arm64 app
+        run: |
+          xcodebuild \
+            -project Szkolny.xcodeproj \
+            -scheme SzkolnyApp \
+            -sdk iphoneos \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package Szkolny-iOS-AltStore.ipa
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/Szkolny.app"
+          test -d "$APP_PATH"
+          rm -rf Payload Szkolny-iOS-AltStore.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qr Szkolny-iOS-AltStore.ipa Payload
+          ls -lh Szkolny-iOS-AltStore.ipa
+
+      - name: Upload AltStore IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Szkolny-iOS-AltStore
+          path: Szkolny-iOS-AltStore.ipa
+          retention-days: 30
+
+      - name: Publish GitHub Release (Direct Download Link)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 Szkolny-iOS-AltStore.ipa --clobber
+          else
+            gh release create v1.0.0 Szkolny-iOS-AltStore.ipa \
+              --title "Szkolny.eu iOS v1.0.0 (AltStore)" \
+              --notes "Niepodpisany plik .ipa (arm64) gotowy do instalacji na iPhonie przez AltStore."
+          fi
