@@ -43,7 +43,7 @@ public enum FriendTimetableHelper {
         for item in active {
             guard let date = item.lesson.displayDate,
                   let start = item.lesson.displayStartTimeValue,
-                  let end = item.lesson.displayEndTimeValue,
+                  let end = item.lesson.displayEndTime?.value,
                   end > start else {
                 continue
             }
