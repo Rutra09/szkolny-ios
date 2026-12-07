@@ -185,6 +185,7 @@ public enum NavTarget: Int, Codable, CaseIterable, Identifiable, Hashable, Senda
     case notifications = 20
     case teachers = 22
     case notes = 23
+    case friends = 24
     case settings = 101
     case profileManager = 203
     case gradesCalculator = 501
@@ -206,6 +207,7 @@ public enum NavTarget: Int, Codable, CaseIterable, Identifiable, Hashable, Senda
         case .notifications: return "Powiadomienia"
         case .teachers: return "Nauczyciele"
         case .notes: return "Notatki"
+        case .friends: return "Znajomi"
         case .settings: return "Ustawienia"
         case .profileManager: return "Profile"
         case .gradesCalculator: return "Kalkulator średniej"
@@ -227,6 +229,7 @@ public enum NavTarget: Int, Codable, CaseIterable, Identifiable, Hashable, Senda
         case .notifications: return "bell.fill"
         case .teachers: return "person.2.fill"
         case .notes: return "note.text"
+        case .friends: return "person.2.wave.2.fill"
         case .settings: return "gearshape.fill"
         case .profileManager: return "person.crop.circle.badge.checkmark"
         case .gradesCalculator: return "function"
@@ -312,6 +315,7 @@ public enum HomeCardType: Int, Codable, CaseIterable, Identifiable, Hashable, Se
     case grades = 3
     case events = 4
     case notes = 5
+    case attendance = 6
 
     public var id: Int { rawValue }
 
@@ -322,6 +326,7 @@ public enum HomeCardType: Int, Codable, CaseIterable, Identifiable, Hashable, Se
         case .grades: return "Ostatnie oceny"
         case .events: return "Nadchodzące wydarzenia i zadania"
         case .notes: return "Notatki"
+        case .attendance: return "Frekwencja"
         }
     }
 }

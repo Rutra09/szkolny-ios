@@ -5,6 +5,7 @@ import SzkolnyCore
 
 public struct TimetableView: View {
     @Environment(AppState.self) private var appState
+    @Namespace private var dayPillNamespace
 
     @State private var selectedWeekMonday: SchoolDate = SchoolDate.today().mondayOfWeek()
     @State private var selectedDate: SchoolDate = SchoolDate.today()
@@ -16,6 +17,8 @@ public struct TimetableView: View {
 
     @State private var selectedLesson: LessonFull?
     @State private var showAddManualSheet = false
+    @State private var hasAutoSelectedInitialDay = false
+    @State private var autoSwitchReason: RecommendedDateReason = .today
 
     public init() {}
 
@@ -23,6 +26,9 @@ public struct TimetableView: View {
         VStack(spacing: 0) {
             weekSwitcherHeader
             dayStrip
+            if autoSwitchReason != .today && selectedDate != SchoolDate.today() {
+                autoSwitchBanner
+            }
             Divider()
             lessonsContent
         }
@@ -47,6 +53,7 @@ public struct TimetableView: View {
                 .accessibilityLabel("Dodaj własną lekcję")
             }
         }
+        .sensoryFeedback(.selection, trigger: selectedDate)
         .sheet(item: $selectedLesson) { lesson in
             LessonDetailSheet(lesson: lesson)
         }
@@ -54,17 +61,49 @@ public struct TimetableView: View {
             ManualLessonEditorSheet(defaultDate: selectedDate)
         }
         .onAppear {
-            loadWeekData()
+            loadWeekData(autoSelectNextIfEnded: !hasAutoSelectedInitialDay)
         }
         .onChange(of: selectedWeekMonday) { _, _ in
-            loadWeekData()
+            loadWeekData(autoSelectNextIfEnded: false)
         }
         .onChange(of: appState.dataVersion) { _, _ in
-            loadWeekData()
+            loadWeekData(autoSelectNextIfEnded: false)
         }
         .onChange(of: appState.activeProfile?.id) { _, _ in
-            loadWeekData()
+            hasAutoSelectedInitialDay = false
+            loadWeekData(autoSelectNextIfEnded: true)
         }
+    }
+
+    private var autoSwitchBanner: some View {
+        let accent = AppTheme.accentColor(for: appState.settings.colorTheme)
+        let msg = autoSwitchReason == .afterTodayLessons
+            ? "Dzisiejsze lekcje się skończyły — pokazuję \(selectedDate.weekdayNamePL.lowercased())"
+            : "Dzień wolny — pokazuję \(selectedDate.weekdayNamePL.lowercased())"
+
+        return HStack(spacing: 8) {
+            Image(systemName: "arrow.uturn.forward.circle.fill")
+                .foregroundStyle(accent)
+            Text(msg)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer()
+            Button("Dziś") {
+                let today = SchoolDate.today()
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                    selectedWeekMonday = today.mondayOfWeek()
+                    selectedDate = today
+                    autoSwitchReason = .today
+                }
+            }
+            .font(.caption.weight(.bold))
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(accent.opacity(0.08))
     }
 
     private var weekSwitcherHeader: some View {
@@ -89,6 +128,7 @@ public struct TimetableView: View {
                 let today = SchoolDate.today()
                 selectedWeekMonday = today.mondayOfWeek()
                 selectedDate = today
+                autoSwitchReason = .today
             } label: {
                 VStack(spacing: 2) {
                     Text("\(selectedWeekMonday.shortFormattedPL) – \(weekSunday.formattedPL)")
@@ -96,7 +136,7 @@ public struct TimetableView: View {
                         .foregroundStyle(.primary)
                     if selectedWeekMonday != SchoolDate.today().mondayOfWeek() {
                         Text("Wróć do bieżącego tygodnia")
-                            .font(.caption2)
+                            .font(.caption2.weight(.medium))
                             .foregroundStyle(accent)
                     } else {
                         Text("Bieżący tydzień")
@@ -138,7 +178,7 @@ public struct TimetableView: View {
                 let hasChanges = dayLessons.contains { $0.lesson.isCancelled || $0.lesson.isChange }
 
                 Button {
-                    withAnimation(.easeInOut(duration: 0.15)) {
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
                         selectedDate = day
                     }
                 } label: {
@@ -165,10 +205,16 @@ public struct TimetableView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(isSelected ? accent : (isToday ? accent.opacity(0.12) : Color.clear))
-                    )
+                    .background {
+                        if isSelected {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(accent.gradient)
+                                .matchedGeometryEffect(id: "dayPill", in: dayPillNamespace)
+                        } else if isToday {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(accent.opacity(0.12))
+                        }
+                    }
                 }
                 .buttonStyle(.plain)
             }
@@ -193,6 +239,7 @@ public struct TimetableView: View {
                     .padding(.top, 48)
                     .frame(maxWidth: .infinity)
                 }
+                .background(AppTheme.pageBackground)
                 .refreshable {
                     await appState.syncActiveProfile(features: [.timetable], weekStart: selectedWeekMonday)
                 }
@@ -319,9 +366,10 @@ public struct TimetableView: View {
         let offsetFromMonday = selectedDate.weekdayIndex
         selectedWeekMonday = newMonday
         selectedDate = newMonday.addingDays(offsetFromMonday)
+        autoSwitchReason = .today
     }
 
-    private func loadWeekData() {
+    private func loadWeekData(autoSelectNextIfEnded: Bool) {
         guard let profile = appState.activeProfile else {
             weekLessons = []
             manualEntries = []
@@ -330,14 +378,41 @@ public struct TimetableView: View {
             teamsMap = [:]
             return
         }
-        let sunday = selectedWeekMonday.addingDays(6)
-        weekLessons = (try? appState.timetableRepo.lessons(profileId: profile.id, from: selectedWeekMonday, to: sunday)) ?? []
+
         manualEntries = (try? appState.timetableRepo.manualEntries(profileId: profile.id)) ?? []
         subjectsMap = (try? appState.schoolMetaRepo.subjectsMap(profileId: profile.id)) ?? [:]
         let teachers = (try? appState.schoolMetaRepo.teachers(profileId: profile.id)) ?? []
         teachersMap = Dictionary(uniqueKeysWithValues: teachers.map { ($0.id, $0) })
         let teams = (try? appState.schoolMetaRepo.teams(profileId: profile.id)) ?? []
         teamsMap = Dictionary(uniqueKeysWithValues: teams.map { ($0.id, $0) })
+
+        if autoSelectNextIfEnded {
+            hasAutoSelectedInitialDay = true
+            let today = SchoolDate.today()
+            let twoWeekLessons = (try? appState.timetableRepo.lessons(profileId: profile.id, from: today, to: today.addingDays(7))) ?? []
+            let recommended = appState.timetableManager.recommendedDisplayDate(
+                today: today,
+                lessonsForDate: { date in
+                    appState.timetableManager.lessonsForDay(
+                        date: date,
+                        lessons: twoWeekLessons,
+                        manualEntries: manualEntries,
+                        subjects: subjectsMap,
+                        teachers: teachersMap,
+                        teams: teamsMap
+                    )
+                },
+                bellSyncOffsetSeconds: appState.settings.bellSyncOffsetSeconds
+            )
+            if recommended.date != selectedDate {
+                selectedDate = recommended.date
+                selectedWeekMonday = recommended.date.mondayOfWeek()
+                autoSwitchReason = recommended.reason
+            }
+        }
+
+        let sunday = selectedWeekMonday.addingDays(6)
+        weekLessons = (try? appState.timetableRepo.lessons(profileId: profile.id, from: selectedWeekMonday, to: sunday)) ?? []
     }
 }
 
@@ -374,7 +449,7 @@ private struct TimetableLessonRow: View {
             }
             .frame(width: 44, alignment: .center)
 
-            RoundedRectangle(cornerRadius: 2)
+            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
                 .fill(barColor)
                 .frame(width: 4)
 
@@ -395,8 +470,8 @@ private struct TimetableLessonRow: View {
                     if isActive, let remainingSeconds {
                         Text(TimetableManager.formatCountdown(remainingSeconds))
                             .font(.caption2.monospacedDigit().weight(.bold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
                             .background(accentColor.opacity(0.16), in: Capsule())
                             .foregroundStyle(accentColor)
                     }

@@ -17,7 +17,7 @@ public struct GradesConfig: Hashable, Sendable {
     public init(
         averageMode: AverageMode = .weighted,
         yearAverageMode: YearAverageMode = .allSemestersAvg,
-        orderBy: GradesOrderMode = .dateDescending,
+        orderBy: GradesOrderMode = .subjectAscending,
         colorMode: GradeColorMode = .registerDefault,
         plusValue: Float? = 0.5,
         minusValue: Float? = 0.25,

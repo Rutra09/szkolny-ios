@@ -74,7 +74,7 @@ public struct ProfileRepository: Sendable {
                 "lessonRanges", "librusLessons", "luckyNumbers", "gradeCategories",
                 "grades", "timetable", "timetableManual", "eventTypes", "events",
                 "attendanceTypes", "attendances", "noticeTypes", "notices",
-                "announcements", "messages", "messageRecipients", "notes", "metadata"
+                "announcements", "messages", "messageRecipients", "notes", "friends", "metadata"
             ]
             for table in tablesWithProfileId {
                 let col = table == "profiles" ? "id" : "profileId"

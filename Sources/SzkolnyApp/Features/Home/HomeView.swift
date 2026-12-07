@@ -8,12 +8,21 @@ public struct HomeView: View {
 
     @State private var luckyNumber: LuckyNumberRecord?
     @State private var todayLessons: [LessonFull] = []
+    @State private var nextDayDate: SchoolDate?
+    @State private var nextDayLessons: [LessonFull] = []
     @State private var recentGrades: [GradeFull] = []
     @State private var upcomingEvents: [EventFull] = []
     @State private var notes: [NoteRecord] = []
 
+    @State private var overallGPA: Float?
+    @State private var attendancePct: Double = 100
+    @State private var attendanceCounted: Int = 0
+    @State private var attendanceBuckets: [AttendanceStatBucket] = []
+    @State private var friendsCount: Int = 0
+
     @State private var showLayoutEditor = false
     @State private var showCountdownSheet = false
+    @State private var markAllReadHapticCounter = 0
 
     public init() {}
 
@@ -23,6 +32,7 @@ public struct HomeView: View {
                 if let profile = appState.activeProfile {
                     profileHeaderCard(profile)
                     unseenSummaryRow
+                    quickBentoGrid
                 }
 
                 ForEach(visibleCardOrder) { cardType in
@@ -41,7 +51,7 @@ public struct HomeView: View {
             .padding()
         }
         .background(AppTheme.pageBackground)
-        .navigationTitle("Start")
+        .navigationTitle("Szkolny.eu")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 if let profile = appState.activeProfile {
@@ -62,20 +72,6 @@ public struct HomeView: View {
 
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
-                    appState.showSearchSheet = true
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                }
-                .accessibilityLabel("Szukaj")
-
-                Button {
-                    showLayoutEditor = true
-                } label: {
-                    Image(systemName: "slider.horizontal.3")
-                }
-                .accessibilityLabel("Dostosuj ekran startowy")
-
-                Button {
                     Task { await appState.syncActiveProfile() }
                 } label: {
                     if appState.isSyncing {
@@ -86,6 +82,40 @@ public struct HomeView: View {
                 }
                 .disabled(appState.isSyncing)
                 .accessibilityLabel("Synchronizuj")
+
+                Menu {
+                    if totalUnseenCount > 0 {
+                        Button {
+                            Task {
+                                await appState.markEverythingAsRead()
+                                markAllReadHapticCounter += 1
+                            }
+                        } label: {
+                            Label("Oznacz wszystko jako przeczytane (\(totalUnseenCount))", systemImage: "checkmark.circle.fill")
+                        }
+                    }
+
+                    Button {
+                        appState.showSearchSheet = true
+                    } label: {
+                        Label("Szukaj w dzienniku", systemImage: "magnifyingglass")
+                    }
+
+                    Button {
+                        showLayoutEditor = true
+                    } label: {
+                        Label("Dostosuj karty Start", systemImage: "slider.horizontal.3")
+                    }
+
+                    Button {
+                        appState.showLogsSheet = true
+                    } label: {
+                        Label("Logi diagnostyczne", systemImage: "doc.text.magnifyingglass")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityLabel("Więcej opcji")
             }
         }
         .refreshable {
@@ -94,6 +124,7 @@ public struct HomeView: View {
         .task(id: "\(appState.activeProfile?.id ?? -1)-\(appState.dataVersion)") {
             loadDashboardData()
         }
+        .sensoryFeedback(.success, trigger: markAllReadHapticCounter)
         .sheet(isPresented: $showLayoutEditor) {
             HomeLayoutEditorSheet()
         }
@@ -111,21 +142,28 @@ public struct HomeView: View {
     }
 
     private func profileHeaderCard(_ profile: ProfileRecord) -> some View {
-        HStack(spacing: 14) {
-            ProfileAvatarView(name: profile.studentNameLong, size: 48)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(profile.studentNameLong)
-                    .font(.headline)
-                HStack(spacing: 8) {
+        let theme = appState.settings.colorTheme
+        let firstName = profile.studentNameLong
+            .split(whereSeparator: { $0.isWhitespace })
+            .first
+            .map(String.init) ?? profile.studentNameShort
+
+        return HStack(spacing: 14) {
+            ProfileAvatarView(name: profile.studentNameLong, size: 50)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Cześć, \(firstName)!")
+                    .font(.title3.bold())
+                    .foregroundStyle(.white)
+                HStack(spacing: 10) {
                     if let className = profile.studentClassName, !className.isEmpty {
-                        Label("Klasa \(className)", systemImage: "person.3")
+                        Label("Klasa \(className)", systemImage: "person.3.fill")
                     }
                     if profile.studentNumber > 0 {
                         Label("Nr \(profile.studentNumber)", systemImage: "number")
                     }
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.white.opacity(0.88))
             }
             Spacer()
             Button {
@@ -134,12 +172,17 @@ public struct HomeView: View {
                 ZStack(alignment: .topTrailing) {
                     Image(systemName: "bell.fill")
                         .font(.title3)
-                        .foregroundStyle(Color.accentColor)
-                        .padding(8)
-                        .background(Color.accentColor.opacity(0.12), in: Circle())
+                        .foregroundStyle(.white)
+                        .padding(10)
+                        .background(Color.white.opacity(0.18), in: Circle())
                     if totalUnseenCount > 0 {
-                        UnreadDotView()
-                            .offset(x: 2, y: -2)
+                        Text("\(min(totalUnseenCount, 99))")
+                            .font(.system(size: 10, weight: .bold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Color.red, in: Capsule())
+                            .offset(x: 4, y: -4)
                     }
                 }
             }
@@ -147,11 +190,15 @@ public struct HomeView: View {
             .accessibilityLabel("Powiadomienia")
         }
         .padding(16)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius, style: .continuous)
-                .stroke(AppTheme.subtleBorder, lineWidth: 0.5)
+        .background(
+            AppTheme.heroGradient(for: theme),
+            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(Color.white.opacity(0.24), lineWidth: 0.75)
+        )
+        .shadow(color: AppTheme.accentColor(for: theme).opacity(0.24), radius: 12, y: 6)
     }
 
     @ViewBuilder
@@ -160,15 +207,34 @@ public struct HomeView: View {
         let msgCount = appState.unseenCounts[.message] ?? 0
         let annCount = appState.unseenCounts[.announcement] ?? 0
         let noticeCount = appState.unseenCounts[.notice] ?? 0
+        let attendanceCount = appState.unseenCounts[.attendance] ?? 0
 
-        if gradesCount + msgCount + annCount + noticeCount > 0 {
+        if totalUnseenCount > 0 {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
+                    Button {
+                        Task {
+                            await appState.markEverythingAsRead()
+                            markAllReadHapticCounter += 1
+                        }
+                    } label: {
+                        Label("Odczytaj wszystko (\(totalUnseenCount))", systemImage: "checkmark.circle.fill")
+                            .font(.caption.weight(.bold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Color.accentColor, in: Capsule())
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+
                     if gradesCount > 0 {
-                        quickBadgeChip(title: "Nowe oceny: \(gradesCount)", systemImage: "graduationcap.fill", target: .grades)
+                        quickBadgeChip(title: "Oceny: \(gradesCount)", systemImage: "graduationcap.fill", target: .grades)
                     }
                     if msgCount > 0 {
                         quickBadgeChip(title: "Wiadomości: \(msgCount)", systemImage: "envelope.fill", target: .messages)
+                    }
+                    if attendanceCount > 0 {
+                        quickBadgeChip(title: "Frekwencja: \(attendanceCount)", systemImage: "checkmark.circle.fill", target: .attendance)
                     }
                     if annCount > 0 {
                         quickBadgeChip(title: "Ogłoszenia: \(annCount)", systemImage: "megaphone.fill", target: .announcements)
@@ -195,6 +261,63 @@ public struct HomeView: View {
         .buttonStyle(.plain)
     }
 
+    private var quickBentoGrid: some View {
+        let columns = [
+            GridItem(.flexible(), spacing: 12),
+            GridItem(.flexible(), spacing: 12)
+        ]
+        let accent = AppTheme.accentColor(for: appState.settings.colorTheme)
+        let attColor: Color = attendanceCounted == 0 ? accent : (attendancePct < 50 ? .red : (attendancePct < 75 ? .orange : .green))
+        let gpaStr = overallGPA.map { String(format: "%.2f", $0) } ?? "—"
+        let msgUnseen = appState.unseenCounts[.message] ?? 0
+        let gradeUnseen = appState.unseenCounts[.grade] ?? 0
+
+        return LazyVGrid(columns: columns, spacing: 12) {
+            HomeBentoTile(
+                title: "Frekwencja",
+                value: attendanceCounted > 0 ? String(format: "%.1f%%", attendancePct) : "—",
+                subtitle: attendanceCounted > 0 ? "Zajęć: \(attendanceCounted)" : "Otwórz statystyki",
+                systemImage: "checkmark.circle.fill",
+                tint: attColor,
+                badgeCount: appState.unseenCounts[.attendance] ?? 0
+            ) {
+                appState.selectedNavTarget = .attendance
+            }
+
+            HomeBentoTile(
+                title: "Oceny",
+                value: gpaStr,
+                subtitle: "Średnia w okresie",
+                systemImage: "graduationcap.fill",
+                tint: .indigo,
+                badgeCount: gradeUnseen
+            ) {
+                appState.selectedNavTarget = .grades
+            }
+
+            HomeBentoTile(
+                title: "Wiadomości",
+                value: msgUnseen > 0 ? "\(msgUnseen) nowe" : "Skrzynka",
+                subtitle: "Otwórz pocztę",
+                systemImage: "envelope.fill",
+                tint: .blue,
+                badgeCount: msgUnseen
+            ) {
+                appState.selectedNavTarget = .messages
+            }
+
+            HomeBentoTile(
+                title: "Znajomi",
+                value: "\(friendsCount)",
+                subtitle: friendsCount == 0 ? "Dodaj plan znajomych" : "Okienka i plany",
+                systemImage: "person.2.wave.2.fill",
+                tint: .purple
+            ) {
+                appState.selectedNavTarget = .friends
+            }
+        }
+    }
+
     @ViewBuilder
     private func cardView(for type: HomeCardType) -> some View {
         switch type {
@@ -206,8 +329,18 @@ public struct HomeView: View {
         case .timetable:
             HomeTimetableCard(
                 todayLessons: todayLessons,
+                nextDayDate: nextDayDate,
+                nextDayLessons: nextDayLessons,
                 onOpenCountdown: { showCountdownSheet = true },
                 onOpenTimetable: { appState.selectedNavTarget = .timetable }
+            )
+        case .attendance:
+            HomeAttendanceCard(
+                percentage: attendancePct,
+                totalCounted: attendanceCounted,
+                buckets: attendanceBuckets,
+                accentColor: AppTheme.accentColor(for: appState.settings.colorTheme),
+                onOpenAttendance: { appState.selectedNavTarget = .attendance }
             )
         case .grades:
             HomeGradesCard(
@@ -229,19 +362,27 @@ public struct HomeView: View {
     }
 
     private func loadDashboardData() {
-        guard let profileId = appState.activeProfile?.id else {
+        guard let profile = appState.activeProfile else {
             luckyNumber = nil
             todayLessons = []
+            nextDayDate = nil
+            nextDayLessons = []
             recentGrades = []
             upcomingEvents = []
             notes = []
+            overallGPA = nil
+            attendancePct = 100
+            attendanceCounted = 0
+            attendanceBuckets = []
+            friendsCount = 0
             return
         }
 
+        let profileId = profile.id
         let today = SchoolDate.today()
         luckyNumber = try? appState.schoolMetaRepo.nearestLuckyNumber(profileId: profileId, fromDate: today)
 
-        let rawLessons = (try? appState.timetableRepo.lessons(profileId: profileId, date: today)) ?? []
+        let windowLessons = (try? appState.timetableRepo.lessons(profileId: profileId, from: today, to: today.addingDays(7))) ?? []
         let manual = (try? appState.timetableRepo.manualEntries(profileId: profileId)) ?? []
         let subjects = (try? appState.schoolMetaRepo.subjectsMap(profileId: profileId)) ?? [:]
         let teachersList = (try? appState.schoolMetaRepo.teachers(profileId: profileId)) ?? []
@@ -249,17 +390,60 @@ public struct HomeView: View {
         let teamsList = (try? appState.schoolMetaRepo.teams(profileId: profileId)) ?? []
         let teams = Dictionary(uniqueKeysWithValues: teamsList.map { ($0.id, $0) })
 
-        todayLessons = appState.timetableManager.lessonsForDay(
-            date: today,
-            lessons: rawLessons,
-            manualEntries: manual,
-            subjects: subjects,
-            teachers: teachers,
-            teams: teams
-        )
+        func lessons(for date: SchoolDate) -> [LessonFull] {
+            appState.timetableManager.lessonsForDay(
+                date: date,
+                lessons: windowLessons,
+                manualEntries: manual,
+                subjects: subjects,
+                teachers: teachers,
+                teams: teams
+            )
+        }
 
-        recentGrades = ((try? appState.gradeRepo.grades(profileId: profileId)) ?? [])
-            .filter { $0.grade.type == GradeRecord.typeNormal || $0.grade.type == GradeRecord.typePointAvg || $0.grade.type == GradeRecord.typePointSum }
+        todayLessons = lessons(for: today)
+        let recommended = appState.timetableManager.recommendedDisplayDate(
+            today: today,
+            lessonsForDate: lessons(for:),
+            bellSyncOffsetSeconds: appState.settings.bellSyncOffsetSeconds
+        )
+        if recommended.date != today {
+            nextDayDate = recommended.date
+            nextDayLessons = lessons(for: recommended.date)
+        } else {
+            nextDayDate = nil
+            nextDayLessons = []
+        }
+
+        let allGrades = (try? appState.gradeRepo.grades(profileId: profileId)) ?? []
+        recentGrades = allGrades.filter {
+            $0.grade.type == GradeRecord.typeNormal || $0.grade.type == GradeRecord.typePointAvg || $0.grade.type == GradeRecord.typePointSum
+        }
+
+        let subjectArray = Array(subjects.values)
+        let built = appState.gradesManager.buildSummaries(
+            grades: allGrades,
+            subjects: subjectArray,
+            config: appState.settings.gradesConfig
+        )
+        let semIndex = profile.currentSemester == 2 ? 2 : 1
+        var sum: Float = 0
+        var count: Float = 0
+        for s in built.subjects {
+            let sem = s.semesters.first { $0.number == semIndex }
+            let val = sem?.finalGrade?.grade.value ?? sem?.averages.normalAvg
+            if let val, val > 0 {
+                sum += val
+                count += 1
+            }
+        }
+        overallGPA = count > 0 ? (sum / count) : built.yearAverages.normalAvg
+
+        let attendanceRecords = (try? appState.attendanceRepo.attendances(profileId: profileId)) ?? []
+        let attStats = appState.attendanceManager.overallStats(records: attendanceRecords, semester: semIndex)
+        attendancePct = attStats.percentage
+        attendanceCounted = attStats.totalCounted
+        attendanceBuckets = attStats.buckets
 
         let allEvents = (try? appState.agendaRepo.events(profileId: profileId)) ?? []
         upcomingEvents = allEvents.filter { item in
@@ -267,6 +451,7 @@ public struct HomeView: View {
         }
 
         notes = (try? appState.userContentRepo.notes(profileId: profileId)) ?? []
+        friendsCount = ((try? appState.userContentRepo.friends(profileId: profileId)) ?? []).count
     }
 }
 
@@ -355,29 +540,14 @@ private struct LessonCountdownSheet: View {
 
                     switch status {
                     case .activeLesson(let lesson, let remainingSeconds, let progress):
-                        ZStack {
-                            Circle()
-                                .stroke(Color.accentColor.opacity(0.18), lineWidth: 16)
-                                .frame(width: 240, height: 240)
-
-                            Circle()
-                                .trim(from: 0, to: max(0, min(1, progress)))
-                                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 16, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
-                                .frame(width: 240, height: 240)
-
-                            VStack(spacing: 6) {
-                                Text("KONIEC LEKCJI ZA")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                Text(TimetableManager.formatCountdown(remainingSeconds))
-                                    .font(.system(size: 46, weight: .bold, design: .rounded).monospacedDigit())
-                                    .foregroundStyle(Color.accentColor)
-                                Text("\(Int((max(0, min(1, progress)) * 100).rounded()))%")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+                        CircularGaugeView(
+                            progress: progress,
+                            ringColor: Color.accentColor,
+                            lineWidth: 16,
+                            size: 240,
+                            primaryText: TimetableManager.formatCountdown(remainingSeconds),
+                            secondaryText: "do końca lekcji"
+                        )
 
                         VStack(spacing: 6) {
                             Text(lesson.subjectName.isEmpty ? "Lekcja" : lesson.subjectName)
@@ -402,22 +572,14 @@ private struct LessonCountdownSheet: View {
                         }
 
                     case .breakBeforeLesson(let nextLesson, let remainingSeconds):
-                        ZStack {
-                            Circle()
-                                .stroke(Color.orange.opacity(0.22), lineWidth: 16)
-                                .frame(width: 240, height: 240)
-                            VStack(spacing: 6) {
-                                Text("PRZERWA")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.orange)
-                                Text(TimetableManager.formatCountdown(remainingSeconds))
-                                    .font(.system(size: 46, weight: .bold, design: .rounded).monospacedDigit())
-                                    .foregroundStyle(.orange)
-                                Text("do rozpoczęcia")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+                        CircularGaugeView(
+                            progress: 1.0,
+                            ringColor: .orange,
+                            lineWidth: 16,
+                            size: 240,
+                            primaryText: TimetableManager.formatCountdown(remainingSeconds),
+                            secondaryText: "przerwa"
+                        )
 
                         VStack(spacing: 6) {
                             Text("Następna lekcja: \(nextLesson.subjectName)")

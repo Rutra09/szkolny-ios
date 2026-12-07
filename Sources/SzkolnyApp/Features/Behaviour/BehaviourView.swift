@@ -83,6 +83,21 @@ public struct BehaviourView: View {
             }
         }
         .navigationTitle("Uwagi i zachowanie")
+        .toolbar {
+            if notices.contains(where: { !$0.seen }) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task {
+                            await appState.markSectionAsRead([.notice])
+                            reloadNotices()
+                        }
+                    } label: {
+                        Image(systemName: "checkmark.circle.fill")
+                    }
+                    .accessibilityLabel("Oznacz uwagi jako przeczytane")
+                }
+            }
+        }
         .sheet(item: $selectedNotice) { notice in
             NoticeDetailSheet(notice: notice)
         }

@@ -154,15 +154,12 @@ public struct LoginWizardView: View {
     }
 
     private var headerSection: some View {
-        VStack(spacing: 10) {
-            ZStack {
-                Circle()
-                    .fill(Color.accentColor.opacity(0.14))
-                    .frame(width: 72, height: 72)
-                Image(systemName: "graduationcap.fill")
-                    .font(.system(size: 32))
-                    .foregroundStyle(Color.accentColor)
-            }
+        VStack(spacing: 12) {
+            IconBadgeView(
+                systemImage: "graduationcap.fill",
+                color: AppTheme.accentColor(for: appState.settings.colorTheme),
+                size: 68
+            )
             Text("Logowanie do Librus Synergia")
                 .font(.title2.bold())
                 .multilineTextAlignment(.center)
@@ -230,11 +227,7 @@ public struct LoginWizardView: View {
             }
         }
         .padding(16)
-        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius, style: .continuous)
-                .stroke(AppTheme.subtleBorder, lineWidth: 0.5)
-        )
+        .higCard()
     }
 
     private func passwordField(title: String) -> some View {

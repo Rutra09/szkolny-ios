@@ -11,14 +11,15 @@ public struct AboutView: View {
     public var body: some View {
         List {
             Section {
-                VStack(spacing: 10) {
-                    Image(systemName: "graduationcap.circle.fill")
-                        .font(.system(size: 56))
-                        .foregroundStyle(AppTheme.accentColor(for: appState.settings.colorTheme))
+                VStack(spacing: 12) {
+                    IconBadgeView(
+                        systemImage: "graduationcap.fill",
+                        color: AppTheme.accentColor(for: appState.settings.colorTheme),
+                        size: 64
+                    )
 
                     Text("Szkolny.eu")
-                        .font(.title2)
-                        .fontWeight(.bold)
+                        .font(.title2.bold())
 
                     Text("Wersja \(appVersion) (\(buildNumber))")
                         .font(.subheadline)

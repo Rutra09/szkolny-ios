@@ -431,6 +431,28 @@ public final class AppDatabase: Sendable {
             }
         }
 
+        migrator.registerMigration("v2_note_attachments_and_friends") { db in
+            try db.alter(table: "notes") { t in
+                t.add(column: "attachmentsJson", .text).notNull().defaults(to: "[]")
+            }
+
+            try db.create(table: "friends") { t in
+                t.column("id", .integer).primaryKey()
+                t.column("profileId", .integer).notNull()
+                t.column("name", .text).notNull()
+                t.column("nickname", .text)
+                t.column("className", .text)
+                t.column("schoolName", .text)
+                t.column("phone", .text)
+                t.column("email", .text)
+                t.column("avatarColorHex", .integer).notNull().defaults(to: 0xFF1976D2)
+                t.column("notes", .text)
+                t.column("timetableJson", .text).notNull().defaults(to: "[]")
+                t.column("addedDate", .integer).notNull()
+            }
+            try db.create(index: "idx_friends_profile", on: "friends", columns: ["profileId"])
+        }
+
         return migrator
     }
 }

@@ -28,8 +28,8 @@ public extension Color {
 }
 
 public enum AppTheme {
-    public static let cardCornerRadius: CGFloat = 16
-    public static let badgeCornerRadius: CGFloat = 10
+    public static let cardCornerRadius: CGFloat = 18
+    public static let badgeCornerRadius: CGFloat = 12
 
     public static func accentColor(for theme: AppColorTheme) -> Color {
         switch theme {
@@ -48,8 +48,38 @@ public enum AppTheme {
         }
     }
 
+    public static func secondaryAccentColor(for theme: AppColorTheme) -> Color {
+        switch theme {
+        case .blue: return Color(argbHex: 0xFF0288D1)
+        case .teal: return Color(argbHex: 0xFF00ACC1)
+        case .green: return Color(argbHex: 0xFF43A047)
+        case .purple: return Color(argbHex: 0xFF8E24AA)
+        case .red: return Color(argbHex: 0xFFE53935)
+        case .orange: return Color(argbHex: 0xFFFB8C00)
+        }
+    }
+
+    public static func heroGradient(for theme: AppColorTheme) -> LinearGradient {
+        LinearGradient(
+            colors: [accentColor(for: theme), secondaryAccentColor(for: theme)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    public static func gradeColor(forAverage value: Float) -> Color {
+        if value >= 4.75 { return .green }
+        if value >= 3.75 { return Color(argbHex: 0xFF1976D2) }
+        if value >= 2.75 { return .orange }
+        return .red
+    }
+
     public static var cardBackground: Color {
         Color(uiColor: .secondarySystemGroupedBackground)
+    }
+
+    public static var elevatedBackground: Color {
+        Color(uiColor: .tertiarySystemGroupedBackground)
     }
 
     public static var pageBackground: Color {
@@ -58,5 +88,57 @@ public enum AppTheme {
 
     public static var subtleBorder: Color {
         Color(uiColor: .separator).opacity(0.35)
+    }
+}
+
+public struct HIGCardModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    public let cornerRadius: CGFloat
+    public let padding: CGFloat?
+
+    public init(cornerRadius: CGFloat = AppTheme.cardCornerRadius, padding: CGFloat? = nil) {
+        self.cornerRadius = cornerRadius
+        self.padding = padding
+    }
+
+    public func body(content: Content) -> some View {
+        let base = content
+            .modifier(OptionalPaddingModifier(padding: padding))
+            .background(
+                AppTheme.cardBackground,
+                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(
+                        Color(uiColor: .separator).opacity(colorScheme == .dark ? 0.38 : 0.16),
+                        lineWidth: 0.75
+                    )
+            )
+            .shadow(
+                color: .black.opacity(colorScheme == .dark ? 0 : 0.045),
+                radius: 10,
+                x: 0,
+                y: 4
+            )
+        return base
+    }
+}
+
+private struct OptionalPaddingModifier: ViewModifier {
+    let padding: CGFloat?
+
+    func body(content: Content) -> some View {
+        if let padding {
+            content.padding(padding)
+        } else {
+            content
+        }
+    }
+}
+
+public extension View {
+    func higCard(cornerRadius: CGFloat = AppTheme.cardCornerRadius, padding: CGFloat? = nil) -> some View {
+        modifier(HIGCardModifier(cornerRadius: cornerRadius, padding: padding))
     }
 }

@@ -102,8 +102,23 @@ public struct AttendanceView: View {
             }
             .padding(16)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(AppTheme.pageBackground)
         .navigationTitle("Frekwencja")
+        .toolbar {
+            if records.contains(where: { !$0.seen }) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task {
+                            await appState.markSectionAsRead([.attendance])
+                            loadData()
+                        }
+                    } label: {
+                        Image(systemName: "checkmark.circle.fill")
+                    }
+                    .accessibilityLabel("Oznacz frekwencję jako przeczytaną")
+                }
+            }
+        }
         .refreshable {
             await appState.syncActiveProfile(features: [.attendance])
         }
@@ -179,7 +194,7 @@ public struct AttendanceView: View {
             Spacer()
         }
         .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .higCard()
     }
 
     private func chartSection(buckets: [AttendanceStatBucket]) -> some View {

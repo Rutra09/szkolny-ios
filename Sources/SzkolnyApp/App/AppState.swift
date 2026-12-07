@@ -166,6 +166,18 @@ public final class AppState {
             try userContentRepo.markAllSeen(profileId: profile.id)
             notifyDataChanged()
         } catch {
+            DiagnosticLogStore.shared.error("AppState", "markEverythingAsRead failed: \(error.localizedDescription)")
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func markSectionAsRead(_ types: [MetadataType]) async {
+        guard let profile = activeProfile else { return }
+        do {
+            try userContentRepo.markAllSeen(profileId: profile.id, thingTypes: types)
+            notifyDataChanged()
+        } catch {
+            DiagnosticLogStore.shared.error("AppState", "markSectionAsRead failed: \(error.localizedDescription)")
             lastErrorMessage = error.localizedDescription
         }
     }

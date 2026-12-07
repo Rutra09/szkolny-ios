@@ -68,10 +68,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.0.1 >/dev/null 2>&1; then
-            gh release upload v1.0.1 Szkolny-iOS-AltStore.ipa --clobber
+          if gh release view v1.1.0 >/dev/null 2>&1; then
+            gh release upload v1.1.0 Szkolny-iOS-AltStore.ipa --clobber
           else
-            gh release create v1.0.1 Szkolny-iOS-AltStore.ipa \
-              --title "Szkolny.eu iOS v1.0.1 (AltStore)" \
-              --notes "Niepodpisany plik .ipa (arm64) gotowy do instalacji na iPhonie przez AltStore. Zawiera widok logów diagnostycznych oraz obsługę błędów HTTP 403 przy synchronizacji."
+            gh release create v1.1.0 Szkolny-iOS-AltStore.ipa \
+              --title "Szkolny.eu iOS v1.1.0 (AltStore)" \
+              --notes "Szkolny.eu iOS v1.1.0 (arm64): odświeżony interfejs Apple iOS HIG, widok ocen i historii popraw, domyślne sortowanie alfabetyczne A-Z, Znajomi (QR/kody i wspólne okienka), załączniki w notatkach, automatyczne przełączanie planu lekcji na kolejny dzień oraz ikona Librus."
           fi

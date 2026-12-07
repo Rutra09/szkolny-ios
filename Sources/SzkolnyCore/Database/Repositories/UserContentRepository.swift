@@ -87,4 +87,38 @@ public struct UserContentRepository: Sendable {
             )
         }
     }
+
+    public func markAllSeen(profileId: Int, thingTypes: [MetadataType]) throws {
+        guard !thingTypes.isEmpty else { return }
+        let rawList = thingTypes.map { String($0.rawValue) }.joined(separator: ",")
+        try db.writer.write { db in
+            try db.execute(
+                sql: "UPDATE metadata SET seen = 1, notified = 1 WHERE profileId = ? AND thingType IN (\(rawList))",
+                arguments: [profileId]
+            )
+        }
+    }
+
+    // MARK: - Friends
+
+    public func friends(profileId: Int) throws -> [FriendRecord] {
+        try db.writer.read { db in
+            try FriendRecord
+                .filter(Column("profileId") == profileId)
+                .order(Column("name").asc)
+                .fetchAll(db)
+        }
+    }
+
+    public func saveFriend(_ friend: FriendRecord) throws {
+        try db.writer.write { db in
+            try friend.save(db)
+        }
+    }
+
+    public func deleteFriend(id: Int64) throws {
+        try db.writer.write { db in
+            try db.execute(sql: "DELETE FROM friends WHERE id = ?", arguments: [id])
+        }
+    }
 }

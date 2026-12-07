@@ -40,8 +40,16 @@ public struct SettingsView: View {
                     HStack {
                         Label("Oznacz wszystko jako przeczytane", systemImage: "checkmark.circle")
                         Spacer()
+                        let unseenTotal = appState.unseenCounts.values.reduce(0, +)
                         if isMarkingRead {
                             ProgressView()
+                        } else if unseenTotal > 0 {
+                            Text("\(unseenTotal)")
+                                .font(.caption2.bold().monospacedDigit())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Color.accentColor, in: Capsule())
                         }
                     }
                 }

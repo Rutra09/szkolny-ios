@@ -9,6 +9,12 @@ public enum LiveLessonStatus: Sendable {
     case noLessonsToday
 }
 
+public enum RecommendedDateReason: Equatable, Sendable {
+    case today
+    case afterTodayLessons
+    case weekendOrNoLessonsToday
+}
+
 public struct TimetableManager: Sendable {
     public init() {}
 
@@ -111,6 +117,41 @@ public struct TimetableManager: Sendable {
             }
         }
         return .afterLessons
+    }
+
+    public func recommendedDisplayDate(
+        today: SchoolDate = .today(),
+        lessonsForDate: (SchoolDate) -> [LessonFull],
+        bellSyncOffsetSeconds: Int = 0,
+        now: Date = Date()
+    ) -> (date: SchoolDate, reason: RecommendedDateReason) {
+        let todayLessons = lessonsForDate(today)
+        let status = liveStatus(
+            todayLessons: todayLessons,
+            bellSyncOffsetSeconds: bellSyncOffsetSeconds,
+            now: now
+        )
+
+        let reason: RecommendedDateReason
+        switch status {
+        case .afterLessons:
+            reason = .afterTodayLessons
+        case .noLessonsToday where today.weekdayIndex >= 5:
+            reason = .weekendOrNoLessonsToday
+        default:
+            return (today, .today)
+        }
+
+        for offset in 1...7 {
+            let candidate = today.addingDays(offset)
+            if lessonsForDate(candidate).contains(where: { !$0.lesson.isCancelled }) {
+                return (candidate, reason)
+            }
+        }
+
+        // Fallback if future week lessons are not synced yet: tomorrow on Mon-Thu, or next Monday on Fri-Sun
+        let fallbackOffset = today.weekdayIndex < 4 ? 1 : (7 - today.weekdayIndex)
+        return (today.addingDays(fallbackOffset), reason)
     }
 
     public static func formatCountdown(_ seconds: Int) -> String {

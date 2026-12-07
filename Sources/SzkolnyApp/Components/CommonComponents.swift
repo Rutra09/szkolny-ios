@@ -19,11 +19,94 @@ public struct UnreadDotView: View {
     }
 }
 
+public struct IconBadgeView: View {
+    public let systemImage: String
+    public let color: Color
+    public let size: CGFloat
+
+    public init(systemImage: String, color: Color, size: CGFloat = 30) {
+        self.systemImage = systemImage
+        self.color = color
+        self.size = size
+    }
+
+    public var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+            .fill(color.gradient)
+            .frame(width: size, height: size)
+            .overlay(
+                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                    .stroke(Color.white.opacity(0.22), lineWidth: 0.75)
+            )
+            .overlay(
+                Image(systemName: systemImage)
+                    .font(.system(size: size * 0.48, weight: .semibold))
+                    .foregroundStyle(.white)
+            )
+            .accessibilityHidden(true)
+    }
+}
+
+public struct CircularGaugeView: View {
+    public let progress: Double
+    public let ringColor: Color
+    public let lineWidth: CGFloat
+    public let size: CGFloat
+    public let primaryText: String
+    public let secondaryText: String
+
+    public init(
+        progress: Double,
+        ringColor: Color,
+        lineWidth: CGFloat = 10,
+        size: CGFloat = 86,
+        primaryText: String,
+        secondaryText: String
+    ) {
+        self.progress = progress
+        self.ringColor = ringColor
+        self.lineWidth = lineWidth
+        self.size = size
+        self.primaryText = primaryText
+        self.secondaryText = secondaryText
+    }
+
+    public var body: some View {
+        let clamped = min(max(progress, 0), 1)
+        ZStack {
+            Circle()
+                .stroke(ringColor.opacity(0.16), lineWidth: lineWidth)
+            Circle()
+                .trim(from: 0, to: clamped)
+                .stroke(
+                    ringColor.gradient,
+                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+                .animation(.spring(response: 0.45, dampingFraction: 0.85), value: clamped)
+
+            VStack(spacing: 1) {
+                Text(primaryText)
+                    .font(.system(size: size * 0.22, weight: .bold, design: .rounded).monospacedDigit())
+                    .contentTransition(.numericText())
+                    .foregroundStyle(.primary)
+                Text(secondaryText)
+                    .font(.system(size: max(9, size * 0.115), weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
 public struct GradeBadgeView: View {
     public let name: String
     public let colorHex: Int
     public let isUnseen: Bool
     public let isImproved: Bool
+    public let isImprovement: Bool
+    public let weight: Float?
     public let size: CGFloat
 
     public init(
@@ -31,12 +114,16 @@ public struct GradeBadgeView: View {
         colorHex: Int,
         isUnseen: Bool = false,
         isImproved: Bool = false,
-        size: CGFloat = 38
+        isImprovement: Bool = false,
+        weight: Float? = nil,
+        size: CGFloat = 40
     ) {
         self.name = name
         self.colorHex = colorHex
         self.isUnseen = isUnseen
         self.isImproved = isImproved
+        self.isImprovement = isImprovement
+        self.weight = weight
         self.size = size
     }
 
@@ -47,23 +134,29 @@ public struct GradeBadgeView: View {
     private var displayFontSize: CGFloat {
         let len = name.count
         if len <= 2 {
-            return size * 0.45
+            return size * 0.44
         } else if len <= 4 {
-            return size * 0.34
+            return size * 0.33
         } else {
-            return size * 0.26
+            return size * 0.25
         }
     }
 
     public var body: some View {
         ZStack(alignment: .topTrailing) {
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(badgeColor.opacity(isImproved ? 0.52 : 1.0))
+            RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
+                .fill(badgeColor.gradient.opacity(isImproved ? 0.50 : 1.0))
                 .frame(width: size, height: size)
                 .overlay(
-                    RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                        .stroke(isImproved ? badgeColor : Color.white.opacity(0.18), lineWidth: isImproved ? 1.5 : 1)
+                    RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
+                        .stroke(
+                            isImproved
+                                ? badgeColor
+                                : Color.white.opacity(0.28),
+                            lineWidth: isImproved ? 1.5 : 0.8
+                        )
                 )
+                .shadow(color: badgeColor.opacity(isImproved ? 0.08 : 0.22), radius: 4, y: 2)
                 .overlay(
                     Text(name.isEmpty ? "?" : name)
                         .font(.system(size: displayFontSize, weight: .bold, design: .rounded))
@@ -71,12 +164,37 @@ public struct GradeBadgeView: View {
                         .strikethrough(isImproved, color: .white.opacity(0.9))
                         .lineLimit(1)
                         .minimumScaleFactor(0.55)
-                        .padding(.horizontal, 3)
+                        .padding(.horizontal, 4)
                 )
 
             if isUnseen {
                 UnreadDotView()
                     .offset(x: 3, y: -3)
+            } else if isImprovement || isImproved {
+                Circle()
+                    .fill(Color.purple)
+                    .frame(width: 14, height: 14)
+                    .overlay(
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(.white)
+                    )
+                    .overlay(
+                        Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5)
+                    )
+                    .offset(x: 4, y: -4)
+            }
+
+            if let weight, weight > 0 {
+                Text(String(format: "%.0f", weight))
+                    .font(.system(size: max(8, size * 0.21), weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(.regularMaterial, in: Capsule())
+                    .overlay(Capsule().stroke(AppTheme.subtleBorder, lineWidth: 0.5))
+                    .frame(maxWidth: size + 8, maxHeight: size + 6, alignment: .bottomTrailing)
+                    .offset(x: 4, y: 4)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -182,41 +300,63 @@ public struct ProfileAvatarView: View {
 public struct CardSectionView<Content: View>: View {
     public let title: String
     public let systemImage: String
+    public let accentColor: Color?
+    public let trailingLabel: String?
+    public let onTapHeader: (() -> Void)?
     private let content: () -> Content
 
     public init(
         title: String,
         systemImage: String,
+        accentColor: Color? = nil,
+        trailingLabel: String? = nil,
+        onTapHeader: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.title = title
         self.systemImage = systemImage
+        self.accentColor = accentColor
+        self.trailingLabel = trailingLabel
+        self.onTapHeader = onTapHeader
         self.content = content
     }
 
     public var body: some View {
+        let iconTint = accentColor ?? Color.accentColor
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: systemImage)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
-                Text(title)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                Spacer(minLength: 0)
+            if let onTapHeader {
+                Button(action: onTapHeader) {
+                    headerRow(iconTint: iconTint, showChevron: true)
+                }
+                .buttonStyle(.plain)
+            } else {
+                headerRow(iconTint: iconTint, showChevron: false)
             }
             content()
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            AppTheme.cardBackground,
-            in: RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius, style: .continuous)
-                .stroke(AppTheme.subtleBorder, lineWidth: 0.5)
-        )
+        .higCard()
+    }
+
+    private func headerRow(iconTint: Color, showChevron: Bool) -> some View {
+        HStack(spacing: 8) {
+            IconBadgeView(systemImage: systemImage, color: iconTint, size: 26)
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(.primary)
+            Spacer(minLength: 4)
+            if let trailingLabel, !trailingLabel.isEmpty {
+                Text(trailingLabel)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(iconTint)
+            }
+            if showChevron {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
     }
 }
 

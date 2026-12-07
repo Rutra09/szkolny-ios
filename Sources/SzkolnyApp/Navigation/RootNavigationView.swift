@@ -182,6 +182,7 @@ public struct RootNavigationView: View {
                 }
 
                 Section("Komunikacja") {
+                    sidebarRow(.nav(.friends))
                     sidebarRow(.nav(.messages), badge: unseenCount(for: .message))
                     sidebarRow(.nav(.behaviour), badge: unseenCount(for: .notice))
                     sidebarRow(.nav(.announcements), badge: unseenCount(for: .announcement))
@@ -274,6 +275,7 @@ public struct RootNavigationView: View {
             case .notifications: NotificationsView()
             case .teachers: TeachersView()
             case .notes: NotesView()
+            case .friends: FriendsView()
             case .settings: SettingsView()
             case .profileManager: ProfileManagerView()
             case .gradesCalculator: GradesCalculatorView()
@@ -354,8 +356,11 @@ private enum DestinationRoute: Hashable {
 private struct MoreMenuListView: View {
     @Environment(AppState.self) private var appState
     @Binding var morePath: [DestinationRoute]
+    @State private var markAllTrigger = 0
 
     var body: some View {
+        let totalUnseen = appState.unseenCounts.values.reduce(0, +)
+
         List {
             if let profile = appState.activeProfile {
                 Section {
@@ -363,7 +368,7 @@ private struct MoreMenuListView: View {
                         appState.showProfileSwitcher = true
                     } label: {
                         HStack(spacing: 12) {
-                            ProfileAvatarView(name: profile.studentNameLong, size: 42)
+                            ProfileAvatarView(name: profile.studentNameLong, size: 44)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(profile.studentNameLong)
                                     .font(.headline)
@@ -374,36 +379,62 @@ private struct MoreMenuListView: View {
                             }
                             Spacer()
                             Text("Zmień")
-                                .font(.subheadline)
+                                .font(.subheadline.weight(.medium))
                                 .foregroundStyle(Color.accentColor)
+                        }
+                    }
+
+                    if totalUnseen > 0 {
+                        Button {
+                            Task {
+                                await appState.markEverythingAsRead()
+                                markAllTrigger += 1
+                            }
+                        } label: {
+                            HStack(spacing: 12) {
+                                IconBadgeView(systemImage: "checkmark.circle.fill", color: .green, size: 30)
+                                Text("Oznacz wszystko jako przeczytane")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Text("\(totalUnseen)")
+                                    .font(.caption2.bold().monospacedDigit())
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(Color.green, in: Capsule())
+                            }
                         }
                     }
                 }
             }
 
             Section("Nauka") {
-                navLink(.nav(.homework), badge: appState.unseenCounts[.homework] ?? 0)
-                navLink(.nav(.attendance), badge: appState.unseenCounts[.attendance] ?? 0)
-                navLink(.nav(.gradesCalculator))
-                navLink(.nav(.notes))
+                navLink(.nav(.homework), color: .brown, badge: appState.unseenCounts[.homework] ?? 0)
+                navLink(.nav(.attendance), color: .green, badge: appState.unseenCounts[.attendance] ?? 0)
+                navLink(.nav(.gradesCalculator), color: .indigo)
+                navLink(.nav(.notes), color: .teal)
             }
 
-            Section("Komunikacja i szkoła") {
-                navLink(.nav(.messages), badge: appState.unseenCounts[.message] ?? 0)
-                navLink(.nav(.behaviour), badge: appState.unseenCounts[.notice] ?? 0)
-                navLink(.nav(.announcements), badge: appState.unseenCounts[.announcement] ?? 0)
-                navLink(.nav(.teachers))
-                navLink(.nav(.notifications))
+            Section("Komunikacja i znajomi") {
+                navLink(.nav(.friends), color: .purple)
+                navLink(.nav(.messages), color: .blue, badge: appState.unseenCounts[.message] ?? 0)
+                navLink(.nav(.behaviour), color: .orange, badge: appState.unseenCounts[.notice] ?? 0)
+                navLink(.nav(.announcements), color: .pink, badge: appState.unseenCounts[.announcement] ?? 0)
+                navLink(.nav(.teachers), color: .cyan)
+                navLink(.nav(.notifications), color: .red)
             }
 
             Section("Narzędzia i ustawienia") {
-                navLink(.nav(.search))
-                navLink(.nav(.profileManager))
-                navLink(.bellSync)
-                navLink(.nav(.settings))
-                navLink(.about)
+                navLink(.nav(.search), color: .gray)
+                navLink(.nav(.profileManager), color: .blue)
+                navLink(.bellSync, color: .orange)
+                navLink(.nav(.settings), color: Color(uiColor: .systemGray))
+                navLink(.about, color: .teal)
             }
         }
+        .listStyle(.insetGrouped)
+        .sensoryFeedback(.success, trigger: markAllTrigger)
         .navigationTitle("Więcej")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -429,10 +460,11 @@ private struct MoreMenuListView: View {
         }
     }
 
-    private func navLink(_ route: DestinationRoute, badge: Int = 0) -> some View {
+    private func navLink(_ route: DestinationRoute, color: Color, badge: Int = 0) -> some View {
         NavigationLink(value: route) {
-            HStack {
-                Label(route.title, systemImage: route.systemImage)
+            HStack(spacing: 12) {
+                IconBadgeView(systemImage: route.systemImage, color: color, size: 30)
+                Text(route.title)
                 Spacer()
                 if badge > 0 {
                     Text("\(badge)")

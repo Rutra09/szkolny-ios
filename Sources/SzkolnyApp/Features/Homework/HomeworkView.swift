@@ -133,6 +133,21 @@ public struct HomeworkView: View {
             }
         }
         .navigationTitle("Zadania domowe")
+        .toolbar {
+            if homeworkEvents.contains(where: { !$0.seen }) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task {
+                            await appState.markSectionAsRead([.homework])
+                            loadData()
+                        }
+                    } label: {
+                        Image(systemName: "checkmark.circle.fill")
+                    }
+                    .accessibilityLabel("Oznacz zadania jako przeczytane")
+                }
+            }
+        }
         .sheet(item: $selectedHomework) { item in
             HomeworkDetailSheet(event: item)
         }

@@ -22,12 +22,21 @@ public struct GradesView: View {
         }
     }
 
+    private enum GradeFilterMode: Int, CaseIterable, Identifiable {
+        case all = 0
+        case newAndChanged = 1
+
+        var id: Int { rawValue }
+    }
+
     @State private var selectedSemester: SemesterScope = .first
+    @State private var filterMode: GradeFilterMode = .all
     @State private var allGrades: [GradeFull] = []
     @State private var subjects: [SubjectRecord] = []
     @State private var expandedSubjects: Set<Int64> = []
     @State private var selectedGrade: GradeFull?
     @State private var hasInitialized = false
+    @State private var markSeenTrigger = 0
 
     public init() {}
 
@@ -38,9 +47,11 @@ public struct GradesView: View {
             subjects: subjects,
             config: config
         )
-        let summaries = built.subjects
-        let overallGPA = computeOverallGPA(summaries: summaries, yearAverages: built.yearAverages)
+        let summaries = filteredSummaries(from: built.subjects)
+        let overallGPA = computeOverallGPA(summaries: built.subjects, yearAverages: built.yearAverages)
         let unseenTotal = allGrades.filter { !$0.seen }.count
+        let newOrChangedList = visibleNewOrChangedGrades(from: allGrades)
+        let accent = AppTheme.accentColor(for: appState.settings.colorTheme)
 
         ScrollView {
             VStack(spacing: 16) {
@@ -51,46 +62,29 @@ public struct GradesView: View {
                 }
                 .pickerStyle(.segmented)
 
-                overallHeaderCard(
+                overallHeroCard(
                     gpa: overallGPA,
                     pointSum: built.yearAverages.pointSum,
                     pointPct: built.yearAverages.pointAvgPercent,
-                    totalGrades: visibleGradesCount(in: summaries),
-                    unseenCount: unseenTotal
+                    totalGrades: visibleGradesCount(in: built.subjects),
+                    unseenCount: unseenTotal,
+                    changedCount: newOrChangedList.count,
+                    accent: accent
                 )
 
-                NavigationLink {
-                    GradesCalculatorView()
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "function")
-                            .font(.headline)
-                            .foregroundStyle(.white)
-                            .frame(width: 36, height: 36)
-                            .background(AppTheme.accentColor(for: appState.settings.colorTheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Kalkulator średniej „Co jeśli?”")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-                            Text("Symuluj wpływ nowych ocen na średnią przedmiotu i ogólną")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .padding(14)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                if !newOrChangedList.isEmpty {
+                    newAndChangedStrip(items: newOrChangedList, config: config, unseenCount: unseenTotal, accent: accent)
                 }
-                .buttonStyle(.plain)
+
+                filterBar(allCount: built.subjects.count, changedSubjectsCount: filteredSummaries(from: built.subjects, forceOnlyNewOrChanged: true).count, accent: accent)
 
                 if summaries.isEmpty {
                     EmptyStateView(
-                        systemImage: "graduationcap",
-                        title: "Brak ocen",
-                        subtitle: "Nie znaleziono jeszcze żadnych ocen dla wybranego profilu."
+                        systemImage: filterMode == .newAndChanged ? "sparkles" : "graduationcap",
+                        title: filterMode == .newAndChanged ? "Brak nowych lub zmienionych ocen" : "Brak ocen",
+                        subtitle: filterMode == .newAndChanged
+                            ? "W wybranym okresie nie ma nieprzeczytanych ani poprawionych ocen."
+                            : "Nie znaleziono jeszcze żadnych ocen dla wybranego profilu."
                     )
                     .padding(.top, 24)
                 } else {
@@ -99,12 +93,13 @@ public struct GradesView: View {
                             SubjectGradesCard(
                                 summary: summary,
                                 scope: selectedSemester.rawValue,
+                                onlyNewOrChanged: filterMode == .newAndChanged,
                                 config: config,
                                 gradesManager: appState.gradesManager,
-                                accentColor: AppTheme.accentColor(for: appState.settings.colorTheme),
-                                isExpanded: expandedSubjects.contains(summary.id),
+                                accentColor: accent,
+                                isExpanded: expandedSubjects.contains(summary.id) || filterMode == .newAndChanged,
                                 onToggleExpand: {
-                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
                                         if expandedSubjects.contains(summary.id) {
                                             expandedSubjects.remove(summary.id)
                                         } else {
@@ -122,10 +117,23 @@ public struct GradesView: View {
             }
             .padding(16)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(AppTheme.pageBackground)
         .navigationTitle("Oceny")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        if expandedSubjects.count >= summaries.count {
+                            expandedSubjects.removeAll()
+                        } else {
+                            expandedSubjects = Set(built.subjects.map(\.id))
+                        }
+                    }
+                } label: {
+                    Image(systemName: expandedSubjects.count >= summaries.count ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
+                }
+                .accessibilityLabel("Rozwiń lub zwiń wszystkie przedmioty")
+
                 Menu {
                     Picker("Sortowanie", selection: Binding(
                         get: { appState.settings.gradesOrderMode },
@@ -144,7 +152,7 @@ public struct GradesView: View {
                     Button {
                         markAllSeen()
                     } label: {
-                        Image(systemName: "checkmark.circle")
+                        Image(systemName: "checkmark.circle.fill")
                     }
                     .accessibilityLabel("Oznacz wszystkie oceny jako przeczytane")
                 }
@@ -154,8 +162,9 @@ public struct GradesView: View {
             await appState.syncActiveProfile(features: [.grades])
         }
         .sheet(item: $selectedGrade) { grade in
-            GradeDetailSheet(grade: grade)
+            GradeDetailSheet(grade: grade, allGrades: allGrades)
         }
+        .sensoryFeedback(.success, trigger: markSeenTrigger)
         .onAppear {
             if !hasInitialized {
                 if let current = appState.activeProfile?.currentSemester {
@@ -173,62 +182,244 @@ public struct GradesView: View {
         }
     }
 
-    private func overallHeaderCard(
+    private func overallHeroCard(
         gpa: Float?,
         pointSum: Float,
         pointPct: Float?,
         totalGrades: Int,
-        unseenCount: Int
+        unseenCount: Int,
+        changedCount: Int,
+        accent: Color
     ) -> some View {
-        let accent = AppTheme.accentColor(for: appState.settings.colorTheme)
+        let gaugeProgress: Double = {
+            if let gpa { return Double(gpa) / 6.0 }
+            if let pointPct { return Double(pointPct) / 100.0 }
+            return 0
+        }()
+        let ringTint = gpa.map { AppTheme.gradeColor(forAverage: $0) } ?? accent
+        let primaryText: String = {
+            if let gpa { return String(format: "%.2f", gpa) }
+            if let pointPct { return String(format: "%.0f%%", pointPct) }
+            if pointSum > 0 { return String(format: "%.0f", pointSum) }
+            return "—"
+        }()
 
-        return HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Średnia ogólna (\(selectedSemester.title))")
-                    .font(.caption.weight(.semibold))
+        return VStack(spacing: 14) {
+            HStack(spacing: 16) {
+                CircularGaugeView(
+                    progress: gaugeProgress,
+                    ringColor: ringTint,
+                    lineWidth: 10,
+                    size: 92,
+                    primaryText: primaryText,
+                    secondaryText: pointPct != nil && gpa == nil ? "punktów" : "średnia"
+                )
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Średnia ogólna • \(selectedSemester.title)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+
+                    HStack(spacing: 8) {
+                        Text(appState.settings.averageMode == .weighted ? "Ważona" : "Arytmetyczna")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(ringTint.opacity(0.14), in: Capsule())
+                            .foregroundStyle(ringTint)
+
+                        if unseenCount > 0 {
+                            Text("\(unseenCount) nowe")
+                                .font(.caption2.weight(.bold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(accent, in: Capsule())
+                                .foregroundStyle(.white)
+                        }
+                    }
+
+                    HStack(spacing: 12) {
+                        Label("Ocen: \(totalGrades)", systemImage: "number")
+                        if changedCount > 0 {
+                            Label("Zmiany: \(changedCount)", systemImage: "arrow.triangle.2.circlepath")
+                                .foregroundStyle(.purple)
+                        }
+                    }
+                    .font(.caption)
                     .foregroundStyle(.secondary)
-                if let gpa {
-                    Text(String(format: "%.2f", gpa))
-                        .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(accent)
-                } else if let pointPct {
-                    Text(String(format: "%.1f%%", pointPct))
-                        .font(.system(size: 32, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(accent)
-                } else if pointSum > 0 {
-                    Text(String(format: "%.0f pkt", pointSum))
-                        .font(.system(size: 32, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(accent)
-                } else {
-                    Text("—")
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
-                        .foregroundStyle(.secondary)
                 }
+                Spacer(minLength: 0)
+            }
 
-                HStack(spacing: 12) {
-                    Text("Ocen: \(totalGrades)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    if unseenCount > 0 {
-                        Label("\(unseenCount) nowych", systemImage: "circle.fill")
+            Divider()
+
+            NavigationLink {
+                GradesCalculatorView()
+            } label: {
+                HStack(spacing: 10) {
+                    IconBadgeView(systemImage: "function", color: accent, size: 28)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Kalkulator średniej „Co jeśli?”")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Text("Symuluj nowe lub poprawione oceny")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(16)
+        .higCard()
+    }
+
+    private func newAndChangedStrip(
+        items: [GradeFull],
+        config: GradesConfig,
+        unseenCount: Int,
+        accent: Color
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Nowe i zmienione oceny", systemImage: "sparkles")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Spacer()
+                if unseenCount > 0 {
+                    Button {
+                        markAllSeen()
+                    } label: {
+                        Text("Odczytaj wszystkie")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(accent)
                     }
+                    .buttonStyle(.plain)
                 }
             }
-            Spacer()
 
-            VStack(alignment: .trailing, spacing: 4) {
-                Text(appState.settings.averageMode == .weighted ? "Średnia ważona" : "Średnia arytmetyczna")
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(accent.opacity(0.14), in: Capsule())
-                    .foregroundStyle(accent)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(items.prefix(12)) { item in
+                        Button {
+                            selectedGrade = item
+                        } label: {
+                            HStack(spacing: 10) {
+                                GradeBadgeView(
+                                    name: item.grade.name,
+                                    colorHex: appState.gradesManager.colorHex(for: item.grade, config: config),
+                                    isUnseen: !item.seen,
+                                    isImproved: item.grade.isImproved,
+                                    isImprovement: item.grade.isImprovement,
+                                    size: 36
+                                )
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.subjectShortName.isEmpty ? item.subjectName : item.subjectShortName)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text(changeStatusLabel(item))
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(item.grade.isImproved || item.grade.isImprovement ? .purple : accent)
+                                        .lineLimit(1)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .higCard(cornerRadius: 14)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 2)
             }
         }
-        .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func filterBar(allCount: Int, changedSubjectsCount: Int, accent: Color) -> some View {
+        HStack(spacing: 8) {
+            filterPill(
+                title: "Wszystkie (\(allCount))",
+                isSelected: filterMode == .all,
+                tint: accent
+            ) {
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    filterMode = .all
+                }
+            }
+
+            filterPill(
+                title: "Nowe i zmienione (\(changedSubjectsCount))",
+                isSelected: filterMode == .newAndChanged,
+                tint: .purple
+            ) {
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    filterMode = .newAndChanged
+                }
+            }
+
+            Spacer()
+
+            Text(appState.settings.gradesOrderMode == .subjectAscending ? "A–Z" : appState.settings.gradesOrderMode.displayName)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    private func filterPill(title: String, isSelected: Bool, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(
+                    Capsule().fill(isSelected ? tint : AppTheme.cardBackground)
+                )
+                .overlay(
+                    Capsule().stroke(isSelected ? Color.clear : AppTheme.subtleBorder, lineWidth: 0.75)
+                )
+                .foregroundStyle(isSelected ? .white : .primary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func changeStatusLabel(_ item: GradeFull) -> String {
+        if item.grade.isImprovement { return "Poprawa" }
+        if item.grade.isImproved { return "Poprawiona" }
+        return !item.seen ? "Nowa ocena" : SchoolDate.formatShortDatePL(item.grade.addedDate)
+    }
+
+    private func visibleNewOrChangedGrades(from grades: [GradeFull]) -> [GradeFull] {
+        grades
+            .filter { item in
+                let inSem = selectedSemester == .fullYear || item.grade.semester == selectedSemester.rawValue
+                let isNotable = !item.seen || item.grade.isImproved || item.grade.isImprovement
+                return inSem && isNotable
+            }
+            .sorted { $0.grade.addedDate > $1.grade.addedDate }
+    }
+
+    private func filteredSummaries(
+        from summaries: [SubjectGradesSummary],
+        forceOnlyNewOrChanged: Bool = false
+    ) -> [SubjectGradesSummary] {
+        let onlyChanged = forceOnlyNewOrChanged || (filterMode == .newAndChanged)
+        guard onlyChanged else { return summaries }
+        return summaries.filter { summary in
+            let semGrades: [GradeFull] = {
+                switch selectedSemester {
+                case .first: return summary.semesters.first { $0.number == 1 }?.grades ?? []
+                case .second: return summary.semesters.first { $0.number == 2 }?.grades ?? []
+                case .fullYear: return summary.semesters.flatMap(\.grades)
+                }
+            }()
+            return summary.hasUnseen || semGrades.contains { !$0.seen || $0.grade.isImproved || $0.grade.isImprovement }
+        }
     }
 
     private func computeOverallGPA(summaries: [SubjectGradesSummary], yearAverages: GradesAverages) -> Float? {
@@ -266,6 +457,7 @@ public struct GradesView: View {
         appState.refreshBadges()
         appState.notifyDataChanged()
         loadData()
+        markSeenTrigger += 1
     }
 
     private func loadData() {
@@ -285,6 +477,7 @@ public struct GradesView: View {
 private struct SubjectGradesCard: View {
     let summary: SubjectGradesSummary
     let scope: Int
+    let onlyNewOrChanged: Bool
     let config: GradesConfig
     let gradesManager: GradesManager
     let accentColor: Color
@@ -295,13 +488,16 @@ private struct SubjectGradesCard: View {
     var body: some View {
         let sem1 = summary.semesters.first { $0.number == 1 }
         let sem2 = summary.semesters.first { $0.number == 2 }
-        let displayedGrades: [GradeFull] = {
+        let baseGrades: [GradeFull] = {
             switch scope {
             case 1: return sem1?.grades ?? []
             case 2: return sem2?.grades ?? []
             default: return (sem2?.grades ?? []) + (sem1?.grades ?? [])
             }
         }()
+        let displayedGrades = onlyNewOrChanged
+            ? baseGrades.filter { !$0.seen || $0.grade.isImproved || $0.grade.isImprovement }
+            : baseGrades
 
         let primaryAvg: Float? = {
             switch scope {
@@ -339,14 +535,16 @@ private struct SubjectGradesCard: View {
             }
         }()
 
-        VStack(alignment: .leading, spacing: 10) {
-            Button(action: onToggleExpand) {
-                HStack(spacing: 10) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(Color(argbHex: summary.subject.color))
-                        .frame(width: 4, height: 28)
+        let changedCount = baseGrades.filter { $0.grade.isImproved || $0.grade.isImprovement }.count
 
-                    VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 12) {
+            Button(action: onToggleExpand) {
+                HStack(spacing: 12) {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .fill(Color(argbHex: summary.subject.color).gradient)
+                        .frame(width: 5, height: 34)
+
+                    VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             Text(summary.subject.longName)
                                 .font(.headline)
@@ -356,25 +554,42 @@ private struct SubjectGradesCard: View {
                                 UnreadDotView()
                             }
                         }
-                        if let primaryAvg {
-                            HStack(spacing: 8) {
-                                Text("Średnia: \(String(format: "%.2f", primaryAvg))")
-                                    .font(.caption.monospacedDigit().weight(.medium))
-                                    .foregroundStyle(.secondary)
-                                if let arithmeticAvg, config.averageMode == .weighted {
-                                    Text("• arytm. \(String(format: "%.2f", arithmeticAvg))")
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.tertiary)
-                                }
-                            }
-                        } else if let pct = summary.averages.pointAvgPercent {
-                            Text("Punkty: \(String(format: "%.1f%%", pct))")
-                                .font(.caption.monospacedDigit())
+
+                        HStack(spacing: 8) {
+                            Text("Ocen: \(baseGrades.count)")
+                                .font(.caption)
                                 .foregroundStyle(.secondary)
+                            if let arithmeticAvg, config.averageMode == .weighted {
+                                Text("• arytm. \(String(format: "%.2f", arithmeticAvg))")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.tertiary)
+                            }
+                            if changedCount > 0 {
+                                Text("• zm. \(changedCount)")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.purple)
+                            }
                         }
                     }
 
                     Spacer()
+
+                    if let primaryAvg {
+                        let avgColor = AppTheme.gradeColor(forAverage: primaryAvg)
+                        Text(String(format: "%.2f", primaryAvg))
+                            .font(.subheadline.bold().monospacedDigit())
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(avgColor.opacity(0.14), in: Capsule())
+                            .foregroundStyle(avgColor)
+                    } else if let pct = summary.averages.pointAvgPercent {
+                        Text(String(format: "%.0f%%", pct))
+                            .font(.subheadline.bold().monospacedDigit())
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(accentColor.opacity(0.14), in: Capsule())
+                            .foregroundStyle(accentColor)
+                    }
 
                     if let finalGrade {
                         GradeBadgeView(
@@ -392,13 +607,14 @@ private struct SubjectGradesCard: View {
                             isImproved: proposed.grade.isImproved,
                             size: 30
                         )
-                        .opacity(0.8)
+                        .opacity(0.85)
                     }
 
                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.tertiary)
                 }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -410,9 +626,9 @@ private struct SubjectGradesCard: View {
                                 onSelectGrade(proposed)
                             } label: {
                                 Label("Proponowana: \(proposed.grade.name)", systemImage: "sparkles")
-                                    .font(.caption.weight(.medium))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
                                     .background(Color.orange.opacity(0.14), in: Capsule())
                                     .foregroundStyle(.orange)
                             }
@@ -424,8 +640,8 @@ private struct SubjectGradesCard: View {
                             } label: {
                                 Label("Końcowa: \(finalGrade.grade.name)", systemImage: "checkmark.seal.fill")
                                     .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
                                     .background(accentColor.opacity(0.14), in: Capsule())
                                     .foregroundStyle(accentColor)
                             }
@@ -435,13 +651,13 @@ private struct SubjectGradesCard: View {
                 }
 
                 if displayedGrades.isEmpty {
-                    Text("Brak ocen cząstkowych w wybranym okresie")
+                    Text(onlyNewOrChanged ? "Brak nowych ani zmienionych ocen" : "Brak ocen cząstkowych w wybranym okresie")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.vertical, 4)
                 } else {
-                    let columns = [GridItem(.adaptive(minimum: 42), spacing: 8)]
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+                    let columns = [GridItem(.adaptive(minimum: 46), spacing: 10)]
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
                         ForEach(displayedGrades) { item in
                             Button {
                                 onSelectGrade(item)
@@ -451,16 +667,19 @@ private struct SubjectGradesCard: View {
                                     colorHex: gradesManager.colorHex(for: item.grade, config: config),
                                     isUnseen: !item.seen,
                                     isImproved: item.grade.isImproved,
-                                    size: 40
+                                    isImprovement: item.grade.isImprovement,
+                                    weight: item.grade.weight > 0 ? item.grade.weight : nil,
+                                    size: 42
                                 )
                             }
                             .buttonStyle(.plain)
                         }
                     }
+                    .padding(.top, 2)
                 }
             }
         }
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(16)
+        .higCard()
     }
 }

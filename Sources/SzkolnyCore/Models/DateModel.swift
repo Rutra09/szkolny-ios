@@ -284,6 +284,16 @@ public struct SchoolTime: Codable, Hashable, Comparable, Sendable {
         return SchoolTime(hour: h, minute: m, second: (0...59).contains(s) ? s : 0)
     }
 
+    public static func fromSeconds(_ totalSeconds: Int) -> SchoolTime {
+        var clamped = totalSeconds % 86_400
+        if clamped < 0 { clamped += 86_400 }
+        return SchoolTime(
+            hour: clamped / 3600,
+            minute: (clamped % 3600) / 60,
+            second: clamped % 60
+        )
+    }
+
     public static func now(date: Date = Date()) -> SchoolTime {
         let comps = SchoolDate.polishCalendar.dateComponents([.hour, .minute, .second], from: date)
         return SchoolTime(

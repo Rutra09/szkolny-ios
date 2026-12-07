@@ -91,7 +91,20 @@ public final class SettingsStore: @unchecked Sendable {
         let appMode = defaults.object(forKey: "appearanceMode") as? Int ?? -1
         self.useDarkAppearance = appMode == -1 ? nil : (appMode == 1)
 
-        self.gradesOrderMode = GradesOrderMode(rawValue: defaults.integer(forKey: "gradesOrderMode")) ?? .dateDescending
+        let orderMigrationKey = "gradesOrderDefaultMigratedV110"
+        let rawOrderMode = defaults.object(forKey: "gradesOrderMode") as? Int
+        if !defaults.bool(forKey: orderMigrationKey) {
+            if rawOrderMode == nil || rawOrderMode == GradesOrderMode.dateDescending.rawValue {
+                self.gradesOrderMode = .subjectAscending
+                defaults.set(GradesOrderMode.subjectAscending.rawValue, forKey: "gradesOrderMode")
+            } else {
+                self.gradesOrderMode = rawOrderMode.flatMap { GradesOrderMode(rawValue: $0) } ?? .subjectAscending
+            }
+            defaults.set(true, forKey: orderMigrationKey)
+        } else {
+            self.gradesOrderMode = rawOrderMode.flatMap { GradesOrderMode(rawValue: $0) } ?? .subjectAscending
+        }
+
         self.yearAverageMode = YearAverageMode(rawValue: defaults.integer(forKey: "yearAverageMode")) ?? .allSemestersAvg
         self.averageMode = AverageMode(rawValue: defaults.integer(forKey: "averageMode")) ?? .weighted
         self.gradeColorMode = GradeColorMode(rawValue: defaults.integer(forKey: "gradeColorMode")) ?? .registerDefault
@@ -104,18 +117,36 @@ public final class SettingsStore: @unchecked Sendable {
         self.notificationsEnabled = defaults.object(forKey: "notificationsEnabled") as? Bool ?? true
         self.syncIntervalMinutes = defaults.object(forKey: "syncIntervalMinutes") as? Int ?? 60
 
+        var decodedOrder: [HomeCardType]
         if let rawOrder = defaults.array(forKey: "homeCardsOrder") as? [Int] {
             let decoded = rawOrder.compactMap { HomeCardType(rawValue: $0) }
-            self.homeCardsOrder = decoded.isEmpty ? HomeCardType.allCases : decoded
+            decodedOrder = decoded.isEmpty ? HomeCardType.allCases : decoded
         } else {
-            self.homeCardsOrder = HomeCardType.allCases
+            decodedOrder = HomeCardType.allCases
         }
 
+        var decodedEnabled: Set<HomeCardType>
         if let rawEnabled = defaults.array(forKey: "enabledHomeCards") as? [Int] {
-            self.enabledHomeCards = Set(rawEnabled.compactMap { HomeCardType(rawValue: $0) })
+            decodedEnabled = Set(rawEnabled.compactMap { HomeCardType(rawValue: $0) })
         } else {
-            self.enabledHomeCards = Set(HomeCardType.allCases)
+            decodedEnabled = Set(HomeCardType.allCases)
         }
+
+        let attendanceMigrationKey = "homeCardsMigratedAttendanceV110"
+        if !defaults.bool(forKey: attendanceMigrationKey) {
+            if !decodedOrder.contains(.attendance) {
+                decodedOrder.insert(.attendance, at: min(2, decodedOrder.count))
+                defaults.set(decodedOrder.map(\.rawValue), forKey: "homeCardsOrder")
+            }
+            if defaults.array(forKey: "enabledHomeCards") != nil && !decodedEnabled.contains(.attendance) {
+                decodedEnabled.insert(.attendance)
+                defaults.set(decodedEnabled.map(\.rawValue), forKey: "enabledHomeCards")
+            }
+            defaults.set(true, forKey: attendanceMigrationKey)
+        }
+
+        self.homeCardsOrder = decodedOrder
+        self.enabledHomeCards = decodedEnabled
     }
 
     public var gradesConfig: GradesConfig {

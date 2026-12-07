@@ -77,7 +77,19 @@ public struct MessagesListView: View {
         .navigationTitle("Wiadomości")
         .searchable(text: $searchText, prompt: "Szukaj wiadomości...")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if messages.contains(where: { !$0.seen }) {
+                    Button {
+                        Task {
+                            await appState.markSectionAsRead([.message])
+                            reloadMessages()
+                        }
+                    } label: {
+                        Image(systemName: "checkmark.circle.fill")
+                    }
+                    .accessibilityLabel("Oznacz wiadomości jako przeczytane")
+                }
+
                 Button {
                     showCompose = true
                 } label: {

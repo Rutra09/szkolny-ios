@@ -36,8 +36,17 @@ public struct NotificationsView: View {
         }
         .navigationTitle("Powiadomienia")
         .toolbar {
-            if !notifications.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if appState.unseenCounts.values.reduce(0, +) > 0 {
+                    Button {
+                        Task { await appState.markEverythingAsRead() }
+                    } label: {
+                        Image(systemName: "checkmark.circle.fill")
+                    }
+                    .accessibilityLabel("Oznacz wszystko jako przeczytane")
+                }
+
+                if !notifications.isEmpty {
                     Button("Wyczyść", role: .destructive) {
                         clearNotifications()
                     }

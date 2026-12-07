@@ -67,6 +67,18 @@ public struct AgendaView: View {
         .navigationTitle("Terminarz")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                if allEvents.contains(where: { !$0.seen }) {
+                    Button {
+                        Task {
+                            await appState.markSectionAsRead([.event, .homework])
+                            loadData()
+                        }
+                    } label: {
+                        Image(systemName: "checkmark.circle.fill")
+                    }
+                    .accessibilityLabel("Oznacz wydarzenia jako przeczytane")
+                }
+
                 if viewMode == .list {
                     Button {
                         showPastInList.toggle()
