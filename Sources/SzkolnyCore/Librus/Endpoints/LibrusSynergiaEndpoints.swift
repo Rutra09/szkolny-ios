@@ -181,7 +181,12 @@ public enum LibrusSynergiaEndpoints {
         let rows = tbody.children()
         guard rows.size() > 2 else { return nil }
         let numText = try rows.get(2).select("td").text().trimmingCharacters(in: .whitespacesAndNewlines)
-        return Int(numText)
+        if let direct = Int(numText) { return direct }
+        return try rows.get(2).select("td").last()?.text()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(whereSeparator: \.isWhitespace)
+            .last
+            .flatMap { Int($0) }
     }
 
     @discardableResult

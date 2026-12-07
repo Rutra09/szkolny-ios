@@ -389,9 +389,9 @@ final class LibrusParsersTests: XCTestCase {
 
         let infoHTML = """
         <table class="form"><tbody>
-          <tr><td>Imię</td><td>Jan</td></tr>
-          <tr><td>Nazwisko</td><td>Kowalski</td></tr>
-          <tr><td>Numer w dzienniku</td><td>14</td></tr>
+          <tr><th>Imię</th><td>Jan</td></tr>
+          <tr><th>Nazwisko</th><td>Kowalski</td></tr>
+          <tr><th>Numer w dzienniku</th><td>14</td></tr>
         </tbody></table>
         """
         XCTAssertEqual(try LibrusSynergiaEndpoints.parseSynergiaInfoHTML(infoHTML), 14)
@@ -563,10 +563,10 @@ final class LibrusParsersTests: XCTestCase {
         XCTAssertEqual(recipients[0].loginId, "401")
         XCTAssertEqual(recipients[0].fullName, "Ewa Kowalczyk")
 
-        let sendXML = "<response><SendMessage><data><messageId>9999</messageId></data></SendMessage></response>"
+        let sendXML = "<response><SendMessage><status>ok</status><data>9999</data></SendMessage></response>"
         XCTAssertEqual(try LibrusMessagesEndpoints.parseSendMessageResponseXML(sendXML), 9999)
 
-        let dlXML = "<response><GetFileDownloadLink><data><url>https://sandbox.librus.pl/download?singleUseKey=abc</url></data></GetFileDownloadLink></response>"
+        let dlXML = "<response><GetFileDownloadLink><downloadLink>https://sandbox.librus.pl/download?singleUseKey=abc</downloadLink></GetFileDownloadLink></response>"
         XCTAssertEqual(
             try LibrusMessagesEndpoints.parseAttachmentDownloadLinkXML(dlXML),
             "https://sandbox.librus.pl/download?singleUseKey=abc"
