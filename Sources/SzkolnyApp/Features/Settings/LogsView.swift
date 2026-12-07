@@ -180,7 +180,7 @@ public struct LogsView: View {
         let loginMode: String
         if let profile = appState.activeProfile,
            let store = try? appState.profileRepo.loginStore(id: profile.loginStoreId) {
-            loginMode = store.mode.rawValue
+            loginMode = "\(store.mode.displayName) (\(store.mode.rawValue))"
         } else {
             loginMode = "none"
         }
