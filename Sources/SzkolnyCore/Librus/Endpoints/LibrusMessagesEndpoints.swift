@@ -328,8 +328,8 @@ public enum LibrusMessagesEndpoints {
             recipients.append(MessageRecipientRecord(
                 profileId: session.profileId,
                 id: -1,
-                messageId: updated.id,
                 readDate: readDate,
+                messageId: updated.id,
                 fullName: session.profile?.accountOwnerName
             ))
         } else if updated.message.isSent {
@@ -353,8 +353,8 @@ public enum LibrusMessagesEndpoints {
                 recipients.append(MessageRecipientRecord(
                     profileId: session.profileId,
                     id: teacherId,
-                    messageId: updated.id,
                     readDate: readDate,
+                    messageId: updated.id,
                     fullName: TextUtilities.buildFullName(first: firstName, last: lastName)
                 ))
             }

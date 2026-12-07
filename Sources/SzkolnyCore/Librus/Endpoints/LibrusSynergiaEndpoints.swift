@@ -47,7 +47,7 @@ public enum LibrusSynergiaEndpoints {
         var lessonsByDate: [Int: [LessonRecord]] = [:]
         if session.profileId != -1 {
             let pid = session.profileId
-            if let rows = try? db.writer.read({ try LessonRecord.filter(Column("profileId") == pid).fetchAll($0) }) {
+            if let rows = try? await db.writer.read({ try LessonRecord.filter(Column("profileId") == pid).fetchAll($0) }) {
                 lessonsByDate = Dictionary(grouping: rows.filter { $0.date != nil }, by: { $0.date! })
             }
         }
@@ -410,8 +410,8 @@ public enum LibrusSynergiaEndpoints {
             recipients.append(MessageRecipientRecord(
                 profileId: session.profileId,
                 id: -1,
-                messageId: updated.id,
                 readDate: readDate,
+                messageId: updated.id,
                 fullName: ownName
             ))
         } else if updated.message.isSent {
@@ -432,8 +432,8 @@ public enum LibrusSynergiaEndpoints {
                     recipients.append(MessageRecipientRecord(
                         profileId: session.profileId,
                         id: teacher?.id ?? -1,
-                        messageId: updated.id,
                         readDate: readDate,
+                        messageId: updated.id,
                         fullName: receiverName
                     ))
                 }

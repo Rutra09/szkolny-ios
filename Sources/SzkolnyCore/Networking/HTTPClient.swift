@@ -219,11 +219,12 @@ public final class URLSessionHTTPClient: NSObject, HTTPClientProtocol, URLSessio
     private static func encodeForm(_ pairs: [(String, String)]) -> Data {
         var allowed = CharacterSet.urlQueryAllowed
         allowed.remove(charactersIn: "+&=?")
-        let bodyString = pairs.map { key, val in
+        let bodyParts: [String] = pairs.map { key, val in
             let k = key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key
             let v = val.addingPercentEncoding(withAllowedCharacters: allowed) ?? val
             return "\(k)=\(v)"
-        }.joined(separator: "&")
+        }
+        let bodyString: String = bodyParts.joined(separator: "&")
         return Data(bodyString.utf8)
     }
 

@@ -425,8 +425,8 @@ public final class AppDatabase: Sendable {
                 t.column("profileId", .integer).notNull()
                 t.column("thingType", .integer).notNull()
                 t.column("thingId", .integer).notNull()
-                t.column("seen", .boolean).notNull().defaults(false)
-                t.column("notified", .boolean).notNull().defaults(false)
+                t.column("seen", .boolean).notNull().defaults(to: false)
+                t.column("notified", .boolean).notNull().defaults(to: false)
                 t.primaryKey(["profileId", "thingType", "thingId"])
             }
         }

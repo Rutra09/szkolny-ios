@@ -35,6 +35,7 @@ public enum ApiErrorCode: Int, Error, Sendable {
     case loginLibrusPortalSynergiaTokenMissing = 2121
     case loginLibrusPortalActionError = 2122
     case loginLibrusPortalCaptchaRequired = 2123
+    case loginLibrusPortalOther = 2124
 
     // Librus API 2.0
     case librusApiTokenExpired = 2201
@@ -103,7 +104,7 @@ public enum ApiErrorCode: Int, Error, Sendable {
             return "Sesja logowania do Portalu Librus wygasła. Spróbuj ponownie."
         case .loginLibrusPortalInvalidClientId: return "Nieprawidłowy identyfikator klienta Portalu Librus."
         case .loginLibrusPortalSynergiaTokenMissing: return "Portal Librus nie zwrócił tokenu dostępu dla konta Synergia."
-        case .loginLibrusPortalActionError: return "Błąd podczas autoryzacji w Portalu Librus."
+        case .loginLibrusPortalActionError, .loginLibrusPortalOther: return "Błąd podczas autoryzacji w Portalu Librus."
         case .loginLibrusPortalCaptchaRequired, .loginLibrusApiCaptchaNeeded:
             return "Librus wymaga weryfikacji reCAPTCHA."
 
