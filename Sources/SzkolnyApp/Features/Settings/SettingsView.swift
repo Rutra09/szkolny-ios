@@ -177,9 +177,9 @@ public struct SettingsView: View {
         Binding<Int>(
             get: {
                 switch settings.useDarkAppearance {
-                case nil: return 0
-                case false: return 1
-                case true: return 2
+                case .none: return 0
+                case .some(false): return 1
+                case .some(true): return 2
                 }
             },
             set: { newValue in
