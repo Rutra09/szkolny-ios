@@ -164,6 +164,12 @@ public struct SettingsView: View {
 
             Section("O aplikacji") {
                 NavigationLink {
+                    LogsView()
+                } label: {
+                    Label("Logi diagnostyczne", systemImage: "doc.text.magnifyingglass")
+                }
+
+                NavigationLink {
                     AboutView()
                 } label: {
                     Label("Informacje o aplikacji", systemImage: "info.circle")

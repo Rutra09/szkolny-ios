@@ -21,7 +21,8 @@ public struct LibrusPortalClient: Sendable {
             throw ApiError(tag: tag, code: .requestFailure)
         }
         var headers: [String: String] = [
-            "User-Agent": LibrusConstants.librusUserAgent
+            "User-Agent": LibrusConstants.librusUserAgent,
+            "Accept": "application/json"
         ]
         if let accessToken {
             headers["Authorization"] = "Bearer \(accessToken)"
@@ -40,11 +41,19 @@ public struct LibrusPortalClient: Sendable {
         ))
 
         guard !response.data.isEmpty else {
+            DiagnosticLogStore.shared.warning(tag, "\(method.rawValue) \(path) -> HTTP \(response.statusCode) empty response")
+            if response.statusCode == 401 || response.statusCode == 403 {
+                throw ApiError(tag: tag, code: .librusPortalAccessDenied, statusCode: response.statusCode)
+            }
             throw ApiError(tag: tag, code: .responseEmpty, statusCode: response.statusCode)
         }
 
         let parsed = (try? JSONSerialization.jsonObject(with: response.data)) as? [String: Any]
         guard let json = parsed else {
+            DiagnosticLogStore.shared.warning(tag, "\(method.rawValue) \(path) -> HTTP \(response.statusCode) non-JSON: \(String(response.text.prefix(300)))")
+            if response.statusCode == 401 || response.statusCode == 403 {
+                throw ApiError(tag: tag, code: .librusPortalAccessDenied, statusCode: response.statusCode, responseSnippet: response.text)
+            }
             throw ApiError(tag: tag, code: .responseEmpty, statusCode: response.statusCode, responseSnippet: response.text)
         }
 
@@ -53,11 +62,17 @@ public struct LibrusPortalClient: Sendable {
                 ?? (json["message"] as? String)
                 ?? (json["hint"] as? String)
                 ?? (json["Code"] as? String)
+            DiagnosticLogStore.shared.warning(tag, "\(method.rawValue) \(path) -> HTTP \(response.statusCode) key=\(errKey ?? "-") body=\(String(response.text.prefix(300)))")
             if let errKey {
                 let code = Self.mapPortalError(errKey, hint: json["hint"] as? String)
                 throw ApiError(tag: tag, code: code, statusCode: response.statusCode, responseSnippet: response.text)
             }
-            throw ApiError(tag: tag, code: .requestFailure, statusCode: response.statusCode, responseSnippet: response.text)
+            throw ApiError(
+                tag: tag,
+                code: (response.statusCode == 401 || response.statusCode == 403) ? .librusPortalAccessDenied : .requestFailure,
+                statusCode: response.statusCode,
+                responseSnippet: response.text
+            )
         }
 
         return (response.data, json, response)
@@ -105,7 +120,8 @@ public struct LibrusApiClient: Sendable {
         }
 
         var headers: [String: String] = [
-            "User-Agent": LibrusConstants.librusUserAgent
+            "User-Agent": LibrusConstants.librusUserAgent,
+            "Accept": "application/json"
         ]
         if let accessToken {
             headers["Authorization"] = "Bearer \(accessToken)"
@@ -124,10 +140,18 @@ public struct LibrusApiClient: Sendable {
         ))
 
         if response.statusCode == 503 {
+            DiagnosticLogStore.shared.warning(tag, "\(method.rawValue) \(normalized) -> HTTP 503 Maintenance")
             throw ApiError(tag: tag, code: .librusApiMaintenance, statusCode: response.statusCode, responseSnippet: response.text)
         }
 
         guard !response.data.isEmpty else {
+            DiagnosticLogStore.shared.warning(tag, "\(method.rawValue) \(normalized) -> HTTP \(response.statusCode) empty response")
+            if response.statusCode == 403 {
+                throw ApiError(tag: tag, code: .librusApiResourceAccessDenied, statusCode: response.statusCode)
+            }
+            if response.statusCode == 401 {
+                throw ApiError(tag: tag, code: .librusApiAccessDenied, statusCode: response.statusCode)
+            }
             throw ApiError(tag: tag, code: .responseEmpty, statusCode: response.statusCode)
         }
 
@@ -137,10 +161,33 @@ public struct LibrusApiClient: Sendable {
                 ?? (parsed?["Message"] as? String)
                 ?? (parsed?["Status"] as? String)
                 ?? (response.text.isEmpty ? nil : response.text)
+            DiagnosticLogStore.shared.warning(
+                tag,
+                "\(method.rawValue) \(normalized) -> HTTP \(response.statusCode) key=\(errKey ?? "-") body=\(String(response.text.prefix(300)))"
+            )
             if let errKey {
-                let code = Self.mapApiError(errKey, message: parsed?["Message"] as? String)
+                var code = Self.mapApiError(errKey, message: parsed?["Message"] as? String)
+                if code == .librusApiOther {
+                    if response.statusCode == 403 {
+                        code = .librusApiResourceAccessDenied
+                    } else if response.statusCode == 401 {
+                        code = .librusApiAccessDenied
+                    } else if response.statusCode == 404 {
+                        code = .librusApiResourceNotFound
+                    }
+                }
                 if !ignoreErrors.contains(code) {
                     throw ApiError(tag: tag, code: code, statusCode: response.statusCode, responseSnippet: response.text)
+                }
+            } else {
+                let fallbackCode: ApiErrorCode = switch response.statusCode {
+                case 401: .librusApiAccessDenied
+                case 403: .librusApiResourceAccessDenied
+                case 404: .librusApiResourceNotFound
+                default: .requestFailure
+                }
+                if !ignoreErrors.contains(fallbackCode) {
+                    throw ApiError(tag: tag, code: fallbackCode, statusCode: response.statusCode, responseSnippet: response.text)
                 }
             }
         }
@@ -169,6 +216,8 @@ public struct LibrusApiClient: Sendable {
             return .librusApiResourceAccessDenied
         case "LuckyNumberIsNotActive": return .librusApiLuckyNumberNotActive
         case "NotesIsNotActive": return .librusApiNotesNotActive
+        case "PointGradesIsNotActive", "DescriptiveGradesIsNotActive", "BehaviourGradesIsNotActive", "TextGradesIsNotActive":
+            return .librusApiResourceAccessDenied
         case "InvalidRequest": return .librusApiInvalidRequestParams
         case "Nieprawidłowy węzeł.": return .librusApiIncorrectEndpoint
         case "NoticeboardProblem": return .librusApiNoticeboardProblem
@@ -207,18 +256,20 @@ public struct LibrusSynergiaClient: Sendable {
 
         let text = response.text
         guard !text.isEmpty else {
-            throw ApiError(tag: tag, code: .responseEmpty, statusCode: response.statusCode)
+            DiagnosticLogStore.shared.warning(tag, "\(method.rawValue) \(normalized) -> HTTP \(response.statusCode) empty Synergia response")
+            throw ApiError(tag: tag, code: response.statusCode == 403 ? .librusSynergiaAccessDenied : .responseEmpty, statusCode: response.statusCode)
         }
 
         if !text.contains("jesteś zalogowany") && !text.contains("Podgląd zadania") {
             let code: ApiErrorCode
-            if text.contains("stop.png") {
+            if text.contains("stop.png") || response.statusCode == 403 || response.statusCode == 401 {
                 code = .librusSynergiaAccessDenied
-            } else if text.contains("Przerwa techniczna") {
+            } else if text.contains("Przerwa techniczna") || response.statusCode == 503 {
                 code = .librusSynergiaMaintenance
             } else {
                 code = .librusSynergiaOther
             }
+            DiagnosticLogStore.shared.warning(tag, "\(method.rawValue) \(normalized) -> HTTP \(response.statusCode) code=\(code) body=\(String(text.prefix(300)))")
             throw ApiError(tag: tag, code: code, statusCode: response.statusCode, responseSnippet: text)
         }
 
@@ -239,7 +290,13 @@ public struct LibrusSynergiaClient: Sendable {
             followRedirects: false
         ))
         guard let location = response.location, !location.isEmpty else {
-            throw ApiError(tag: tag, code: .librusSynergiaOther, statusCode: response.statusCode, responseSnippet: response.text)
+            DiagnosticLogStore.shared.warning(tag, "redirectUrlGet \(urlString) -> HTTP \(response.statusCode) without Location")
+            throw ApiError(
+                tag: tag,
+                code: (response.statusCode == 403 || response.statusCode == 401) ? .librusSynergiaAccessDenied : .librusSynergiaOther,
+                statusCode: response.statusCode,
+                responseSnippet: response.text
+            )
         }
         return location
     }
@@ -313,11 +370,22 @@ public struct LibrusMessagesClient: Sendable {
 
         let text = response.text
         guard !text.isEmpty else {
-            throw ApiError(tag: tag, code: .responseEmpty, statusCode: response.statusCode)
+            DiagnosticLogStore.shared.warning(tag, "\(method.rawValue) \(normalized) -> HTTP \(response.statusCode) empty XML response")
+            throw ApiError(
+                tag: tag,
+                code: (response.statusCode == 403 || response.statusCode == 401) ? .librusMessagesAccessDenied : .responseEmpty,
+                statusCode: response.statusCode
+            )
         }
 
         if let errorCode = Self.mapMessagesXMLError(in: text) {
+            DiagnosticLogStore.shared.warning(tag, "\(method.rawValue) \(normalized) -> HTTP \(response.statusCode) XML error=\(errorCode) body=\(String(text.prefix(300)))")
             throw ApiError(tag: tag, code: errorCode, statusCode: response.statusCode, responseSnippet: text)
+        }
+
+        if response.statusCode == 403 || response.statusCode == 401 {
+            DiagnosticLogStore.shared.warning(tag, "\(method.rawValue) \(normalized) -> HTTP \(response.statusCode) body=\(String(text.prefix(300)))")
+            throw ApiError(tag: tag, code: .librusMessagesAccessDenied, statusCode: response.statusCode, responseSnippet: text)
         }
 
         let doc = try SwiftSoup.parse(text, "", Parser.xmlParser())

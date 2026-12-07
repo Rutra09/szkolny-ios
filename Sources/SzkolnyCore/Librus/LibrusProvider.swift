@@ -176,29 +176,79 @@ public final class LibrusProvider: EdziennikProvider, @unchecked Sendable {
 
         var seenErrorCodes: Set<ApiErrorCode> = []
         var completedCount = 0
+        var succeededEndpointCount = 0
+        var skippedCount = 0
+        var lastSkippedOptionalError: ApiError?
+        var unavailableMethods: Set<LoginMethod> = []
         var endpointsQueue = session.targetEndpoints
+        let initialQueueCount = endpointsQueue.count
+
+        DiagnosticLogStore.shared.info(
+            "LibrusSync",
+            "Start sync profileId=\(profile.id) mode=\(session.loginStore.mode.rawValue) endpoints=\(endpointsQueue.count)"
+        )
 
         while true {
             do {
-                // Step 1: ensure all required login methods are satisfied
-                let totalSteps = max(1, session.targetLoginMethods.count + endpointsQueue.count)
-                for method in session.targetLoginMethods {
-                    try Task.checkCancellation()
-                    if !session.satisfiedMethods.contains(method) {
-                        onProgress?(SyncProgress(
-                            stepMessage: progressTitle(for: method),
-                            progress: Double(completedCount) / Double(totalSteps)
-                        ))
-                        try await authenticate(method: method, session: session)
-                        completedCount += 1
-                    }
-                }
-
-                // Step 2: execute remaining endpoints in queue
                 while !endpointsQueue.isEmpty {
                     try Task.checkCancellation()
                     let next = endpointsQueue.removeFirst()
+
+                    if shouldSkipDisabledFeatureEndpoint(next.id, session: session) {
+                        DiagnosticLogStore.shared.info("LibrusSync", "Skip disabled \(next.id)")
+                        skippedCount += 1
+                        completedCount += 1
+                        continue
+                    }
+
+                    let requiredMethod = Self.requiredLoginMethod(for: next.id)
+                    if unavailableMethods.contains(requiredMethod) {
+                        DiagnosticLogStore.shared.info("LibrusSync", "Skip \(next.id) (method \(requiredMethod) unavailable)")
+                        skippedCount += 1
+                        completedCount += 1
+                        continue
+                    }
+
+                    let authMethods = Self.authChain(for: requiredMethod, loginMode: session.loginStore.mode)
                     let total = max(1, completedCount + endpointsQueue.count + 1)
+
+                    do {
+                        for method in authMethods {
+                            try Task.checkCancellation()
+                            if unavailableMethods.contains(method) {
+                                throw ApiError(tag: "LibrusSync", code: .loginMethodNotSatisfied)
+                            }
+                            if !session.satisfiedMethods.contains(method) {
+                                onProgress?(SyncProgress(
+                                    stepMessage: progressTitle(for: method),
+                                    progress: Double(completedCount) / Double(total)
+                                ))
+                                DiagnosticLogStore.shared.info("LibrusSync", "Authenticating \(method) for \(next.id)")
+                                try await authenticate(method: method, session: session)
+                            }
+                        }
+                    } catch let authErr as ApiError {
+                        let willRetry = !seenErrorCodes.contains(authErr.code) && Self.isRetryableErrorCode(authErr.code)
+                        if !willRetry,
+                           (requiredMethod == .librusSynergia || requiredMethod == .librusMessages),
+                           Self.isSoftUnavailableAuthError(authErr) {
+                            DiagnosticLogStore.shared.warning(
+                                "LibrusSync",
+                                "Method \(requiredMethod) failed for \(next.id): \(authErr.errorDescription ?? "\(authErr.code)") — skipping remaining \(requiredMethod) endpoints"
+                            )
+                            unavailableMethods.insert(requiredMethod)
+                            if requiredMethod == .librusSynergia {
+                                unavailableMethods.insert(.librusMessages)
+                            }
+                            lastSkippedOptionalError = authErr
+                            skippedCount += 1
+                            completedCount += 1
+                            continue
+                        }
+                        endpointsQueue.insert(next, at: 0)
+                        throw authErr
+                    }
+
                     onProgress?(SyncProgress(
                         stepMessage: next.id.progressTitlePL,
                         progress: Double(completedCount) / Double(total)
@@ -206,23 +256,51 @@ public final class LibrusProvider: EdziennikProvider, @unchecked Sendable {
 
                     do {
                         try await executeEndpoint(next.id, session: session)
+                        succeededEndpointCount += 1
                     } catch let err as ApiError {
                         if err.code == .librusApiTimetableNotPublic {
                             session.timetableNotPublic = true
+                            DiagnosticLogStore.shared.info("LibrusSync", "Timetable not public; continuing")
+                            skippedCount += 1
                             completedCount += 1
                             continue
                         }
                         if err.code == .librusApiLuckyNumberNotActive
                             || err.code == .librusApiNotesNotActive
                             || err.code == .librusApiDeviceRegistered {
+                            DiagnosticLogStore.shared.info("LibrusSync", "Module not active on \(next.id): \(err.code)")
+                            skippedCount += 1
                             completedCount += 1
                             continue
                         }
                         if next.id == .apiClassrooms && err.statusCode == 500 {
+                            DiagnosticLogStore.shared.warning("LibrusSync", "Skipping Classrooms after HTTP 500")
+                            skippedCount += 1
                             completedCount += 1
                             continue
                         }
-                        // Re-queue current endpoint on auth retry
+
+                        let willRetry = !seenErrorCodes.contains(err.code) && Self.isRetryableErrorCode(err.code)
+                        if willRetry {
+                            DiagnosticLogStore.shared.warning(
+                                "LibrusSync",
+                                "Retrying auth after \(next.id) error: \(err.errorDescription ?? "\(err.code)")"
+                            )
+                            endpointsQueue.insert(next, at: 0)
+                            throw err
+                        }
+
+                        if Self.isOptionalEndpoint(next.id) && Self.isSkippableOptionalError(err) {
+                            DiagnosticLogStore.shared.warning(
+                                "LibrusSync",
+                                "Skipping optional endpoint \(next.id): \(err.errorDescription ?? "\(err.code)")"
+                            )
+                            lastSkippedOptionalError = err
+                            skippedCount += 1
+                            completedCount += 1
+                            continue
+                        }
+
                         endpointsQueue.insert(next, at: 0)
                         throw err
                     }
@@ -231,12 +309,35 @@ public final class LibrusProvider: EdziennikProvider, @unchecked Sendable {
 
                 break
             } catch let err as ApiError {
-                try await handleRetryableError(err, session: session, seenErrorCodes: &seenErrorCodes)
+                do {
+                    try await handleRetryableError(err, session: session, seenErrorCodes: &seenErrorCodes)
+                } catch {
+                    DiagnosticLogStore.shared.error(
+                        "LibrusSync",
+                        "Sync aborted profileId=\(profile.id) succeeded=\(succeededEndpointCount) error=\(error.localizedDescription)"
+                    )
+                    if succeededEndpointCount > 0 {
+                        _ = try? session.saveData(to: db)
+                    }
+                    throw error
+                }
             }
+        }
+
+        if initialQueueCount > 0 && succeededEndpointCount == 0, let lastSkippedOptionalError {
+            DiagnosticLogStore.shared.error(
+                "LibrusSync",
+                "Sync finished with 0 succeeded endpoints; surfacing skipped error: \(lastSkippedOptionalError.localizedDescription)"
+            )
+            throw lastSkippedOptionalError
         }
 
         let notifications = try session.saveData(to: db)
         let updatedProfile = session.profile ?? profile
+        DiagnosticLogStore.shared.info(
+            "LibrusSync",
+            "Sync completed profileId=\(profile.id) succeeded=\(succeededEndpointCount) skipped=\(skippedCount) notifications=\(notifications.count)"
+        )
         onProgress?(SyncProgress(stepMessage: "Gotowe", progress: 1.0))
         return SyncResult(profile: updatedProfile, notifications: notifications)
     }
@@ -558,6 +659,158 @@ public final class LibrusProvider: EdziennikProvider, @unchecked Sendable {
         case .librusApi: return "Autoryzacja Librus API..."
         case .librusSynergia: return "Logowanie do Synergii..."
         case .librusMessages: return "Logowanie do Wiadomości..."
+        }
+    }
+
+    private func shouldSkipDisabledFeatureEndpoint(_ endpointId: LibrusEndpointID, session: LibrusSessionData) -> Bool {
+        switch endpointId {
+        case .apiPointGradeCategories, .apiPointGrades:
+            return !session.enablePointGrades
+        case .apiDescriptiveGradeCategories, .apiDescriptiveTextGradeCategories,
+             .apiDescriptiveGrades, .apiTextGrades, .apiDescriptiveTextGrades:
+            return !session.enableDescriptiveGrades
+        default:
+            return false
+        }
+    }
+
+    private static func requiredLoginMethod(for endpointId: LibrusEndpointID) -> LoginMethod {
+        switch endpointId {
+        case .synergiaInfo, .synergiaGrades, .synergiaHomework,
+             .synergiaMessagesReceived, .synergiaMessagesSent:
+            return .librusSynergia
+        case .messagesReceived, .messagesSent, .messagesTrash:
+            return .librusMessages
+        default:
+            return .librusApi
+        }
+    }
+
+    private static func authChain(for method: LoginMethod, loginMode: LoginMode) -> [LoginMethod] {
+        var reversed: [LoginMethod] = []
+        var current: LoginMethod? = method
+        while let m = current {
+            reversed.append(m)
+            if m == .librusApi && loginMode == .librusEmail {
+                current = .librusPortal
+            } else {
+                current = m.requiredMethod
+            }
+        }
+        return reversed.reversed()
+    }
+
+    private static func isRetryableErrorCode(_ code: ApiErrorCode) -> Bool {
+        switch code {
+        case .librusPortalAccessDenied,
+             .librusApiAccessDenied,
+             .librusApiTokenExpired,
+             .librusSynergiaAccessDenied,
+             .librusMessagesAccessDenied,
+             .loginLibrusPortalNoCode,
+             .loginLibrusPortalCsrfMissing,
+             .loginLibrusPortalCsrfExpired,
+             .loginLibrusPortalCodeRevoked,
+             .loginLibrusPortalCodeExpired,
+             .loginLibrusPortalNoRefresh,
+             .loginLibrusPortalRefreshRevoked,
+             .loginLibrusPortalRefreshInvalid,
+             .loginLibrusSynergiaTokenInvalid,
+             .loginLibrusSynergiaNoToken,
+             .loginLibrusSynergiaNoSessionId,
+             .loginLibrusMessagesNoSessionId:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private static func isOptionalEndpoint(_ endpointId: LibrusEndpointID) -> Bool {
+        switch endpointId {
+        case .apiUnits,
+             .apiVirtualClasses,
+             .apiClassrooms,
+             .apiTimetables,
+             .apiSubstitutions,
+             .apiPointGradeCategories,
+             .apiDescriptiveGradeCategories,
+             .apiTextGradeCategories,
+             .apiDescriptiveTextGradeCategories,
+             .apiBehaviourGradeCategories,
+             .apiBehaviourGradeComments,
+             .apiNormalGradeComments,
+             .apiPointGrades,
+             .apiDescriptiveGrades,
+             .apiTextGrades,
+             .apiDescriptiveTextGrades,
+             .apiBehaviourGrades,
+             .apiHomework,
+             .apiLuckyNumber,
+             .apiNoticeTypes,
+             .apiNotices,
+             .apiAnnouncements,
+             .apiPtMeetings,
+             .apiTeacherFreeDayTypes,
+             .apiTeacherFreeDays,
+             .apiSchoolFreeDays,
+             .apiClassFreeDays,
+             .synergiaInfo,
+             .synergiaGrades,
+             .synergiaHomework,
+             .synergiaMessagesReceived,
+             .synergiaMessagesSent,
+             .messagesReceived,
+             .messagesSent,
+             .messagesTrash:
+            return true
+        case .apiMe,
+             .apiSchools,
+             .apiClasses,
+             .apiUsers,
+             .apiSubjects,
+             .apiLessons,
+             .apiNormalGradeCategories,
+             .apiNormalGrades,
+             .apiEventTypes,
+             .apiEvents,
+             .apiAttendanceTypes,
+             .apiAttendances:
+            return false
+        }
+    }
+
+    private static func isSkippableOptionalError(_ error: ApiError) -> Bool {
+        switch error.code {
+        case .librusApiInsufficientScopes,
+             .librusApiResourceAccessDenied,
+             .librusApiResourceNotFound,
+             .librusApiDataNotFound,
+             .librusApiLuckyNumberNotActive,
+             .librusApiNotesNotActive,
+             .librusApiTimetableNotPublic,
+             .librusApiDeviceRegistered,
+             .librusSynergiaAccessDenied,
+             .librusMessagesAccessDenied:
+            return true
+        default:
+            return error.statusCode == 403 || error.statusCode == 404
+        }
+    }
+
+    private static func isSoftUnavailableAuthError(_ error: ApiError) -> Bool {
+        if isSkippableOptionalError(error) {
+            return true
+        }
+        switch error.code {
+        case .librusApiAccessDenied,
+             .loginMethodNotSatisfied,
+             .loginLibrusSynergiaNoToken,
+             .loginLibrusSynergiaTokenInvalid,
+             .loginLibrusSynergiaNoSessionId,
+             .loginLibrusMessagesNoSessionId:
+            return true
+        default:
+            return error.statusCode == 401 || error.statusCode == 403
         }
     }
 }

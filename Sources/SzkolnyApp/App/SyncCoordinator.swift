@@ -65,6 +65,7 @@ public final class SyncCoordinator {
             } catch is CancellationError {
                 // Task cancelled
             } catch {
+                DiagnosticLogStore.shared.error("SyncCoordinator", "sync failed: \(error.localizedDescription)")
                 appState.lastErrorMessage = error.localizedDescription
             }
         }
@@ -120,6 +121,7 @@ public final class SyncCoordinator {
                 } catch is CancellationError {
                     break
                 } catch {
+                    DiagnosticLogStore.shared.error("SyncCoordinator", "syncAllProfiles(\(profile.id)) failed: \(error.localizedDescription)")
                     appState.lastErrorMessage = "\(profile.studentNameShort): \(error.localizedDescription)"
                 }
             }

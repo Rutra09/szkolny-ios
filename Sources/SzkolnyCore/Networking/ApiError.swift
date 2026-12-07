@@ -159,8 +159,8 @@ public struct ApiError: Error, LocalizedError, Sendable {
 
     public var errorDescription: String? {
         if let statusCode {
-            return "\(code.localizedDescriptionPL) (HTTP \(statusCode))"
+            return "[\(tag)] \(code.localizedDescriptionPL) (HTTP \(statusCode))"
         }
-        return code.localizedDescriptionPL
+        return "[\(tag)] \(code.localizedDescriptionPL)"
     }
 }

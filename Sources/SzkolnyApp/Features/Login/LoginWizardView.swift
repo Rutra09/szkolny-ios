@@ -19,6 +19,7 @@ public struct LoginWizardView: View {
     @State private var isLoggingIn: Bool = false
     @State private var errorMessage: String?
     @State private var loginResult: LoginResultPayload?
+    @State private var showLogsSheet: Bool = false
 
     public init(isModal: Bool = false) {
         self.isModal = isModal
@@ -52,13 +53,24 @@ public struct LoginWizardView: View {
                     credentialsCard
 
                     if let errorMessage {
-                        HStack(alignment: .top, spacing: 10) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.red)
-                            Text(errorMessage)
-                                .font(.subheadline)
-                                .foregroundStyle(.red)
-                            Spacer(minLength: 0)
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.red)
+                                Text(errorMessage)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.red)
+                                Spacer(minLength: 0)
+                            }
+
+                            Button {
+                                showLogsSheet = true
+                            } label: {
+                                Label("Pokaż logi diagnostyczne", systemImage: "doc.text.magnifyingglass")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(.red)
                         }
                         .padding(14)
                         .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -125,6 +137,18 @@ public struct LoginWizardView: View {
                         appState.completeChallenge(token: token)
                     }
                 }
+            }
+        }
+        .sheet(isPresented: $showLogsSheet) {
+            NavigationStack {
+                LogsView()
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Zamknij") {
+                                showLogsSheet = false
+                            }
+                        }
+                    }
             }
         }
     }
@@ -296,6 +320,7 @@ public struct LoginWizardView: View {
                 )
             }
         } catch {
+            DiagnosticLogStore.shared.error("LoginWizard", "firstLogin failed (\(selectedMode.rawValue)): \(error.localizedDescription)")
             errorMessage = error.localizedDescription
         }
     }

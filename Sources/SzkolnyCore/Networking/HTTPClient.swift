@@ -124,6 +124,7 @@ public final class URLSessionHTTPClient: NSObject, HTTPClientProtocol, URLSessio
         var redirectCount = 0
 
         while true {
+            let startedAt = Date()
             var urlRequest = URLRequest(url: currentURL, timeoutInterval: request.timeout)
             urlRequest.httpMethod = currentMethod.rawValue
 
@@ -146,6 +147,11 @@ public final class URLSessionHTTPClient: NSObject, HTTPClientProtocol, URLSessio
                     urlRequest.setValue("application/xml; charset=utf-8", forHTTPHeaderField: "Content-Type")
                     urlRequest.httpBody = Data(xmlString.utf8)
                 }
+            } else if currentMethod == .post {
+                urlRequest.httpBody = Data()
+                if urlRequest.value(forHTTPHeaderField: "Content-Length") == nil {
+                    urlRequest.setValue("0", forHTTPHeaderField: "Content-Length")
+                }
             }
 
             let data: Data
@@ -153,6 +159,11 @@ public final class URLSessionHTTPClient: NSObject, HTTPClientProtocol, URLSessio
             do {
                 (data, rawResponse) = try await session.data(for: urlRequest)
             } catch let error as URLError {
+                let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
+                DiagnosticLogStore.shared.error(
+                    "HTTP",
+                    "\(currentMethod.rawValue) \(Self.safeURLDescription(currentURL)) -> URLError(\(error.code.rawValue)) after \(elapsedMs)ms: \(error.localizedDescription)"
+                )
                 switch error.code {
                 case .timedOut:
                     throw ApiError(tag: "HTTP", code: .timeout, underlyingDescription: error.localizedDescription)
@@ -164,6 +175,7 @@ public final class URLSessionHTTPClient: NSObject, HTTPClientProtocol, URLSessio
             }
 
             guard let httpResp = rawResponse as? HTTPURLResponse else {
+                DiagnosticLogStore.shared.error("HTTP", "\(currentMethod.rawValue) \(Self.safeURLDescription(currentURL)) -> non-HTTPURLResponse")
                 throw ApiError(tag: "HTTP", code: .requestFailure)
             }
 
@@ -184,6 +196,22 @@ public final class URLSessionHTTPClient: NSObject, HTTPClientProtocol, URLSessio
                 url: httpResp.url ?? currentURL,
                 dateHeaderUnix: dateUnix
             )
+
+            let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
+            let locSuffix = result.location.map { " loc=\($0)" } ?? ""
+            DiagnosticLogStore.shared.network(
+                "HTTP",
+                "\(currentMethod.rawValue) \(Self.safeURLDescription(currentURL)) -> \(httpResp.statusCode) (\(data.count)B, \(elapsedMs)ms)\(locSuffix)"
+            )
+            if !(200...399).contains(httpResp.statusCode) {
+                let snippet = String(result.text.prefix(400))
+                if !snippet.isEmpty {
+                    DiagnosticLogStore.shared.warning(
+                        "HTTP",
+                        "\(currentMethod.rawValue) \(Self.safeURLDescription(currentURL)) HTTP \(httpResp.statusCode) body: \(snippet)"
+                    )
+                }
+            }
 
             if request.followRedirects,
                (300...399).contains(httpResp.statusCode),
@@ -226,6 +254,10 @@ public final class URLSessionHTTPClient: NSObject, HTTPClientProtocol, URLSessio
         }
         let bodyString: String = bodyParts.joined(separator: "&")
         return Data(bodyString.utf8)
+    }
+
+    private static func safeURLDescription(_ url: URL) -> String {
+        DiagnosticLogStore.redactSecrets(url.absoluteString)
     }
 
     private static func parseHTTPDate(_ str: String?) -> Int64? {

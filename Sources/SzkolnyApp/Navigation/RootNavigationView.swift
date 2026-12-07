@@ -53,6 +53,18 @@ public struct RootNavigationView: View {
                 .sheet(isPresented: $bindableState.showLoginSheet) {
                     LoginWizardView(isModal: true)
                 }
+                .sheet(isPresented: $bindableState.showLogsSheet) {
+                    NavigationStack {
+                        LogsView()
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button("Zamknij") {
+                                        appState.showLogsSheet = false
+                                    }
+                                }
+                            }
+                    }
+                }
                 .sheet(
                     isPresented: Binding(
                         get: { appState.activeChallenge != nil && !appState.showLoginSheet },
@@ -82,6 +94,10 @@ public struct RootNavigationView: View {
                 }
             )
         ) {
+            Button("Pokaż logi") {
+                appState.lastErrorMessage = nil
+                appState.showLogsSheet = true
+            }
             Button("OK", role: .cancel) {
                 appState.lastErrorMessage = nil
             }

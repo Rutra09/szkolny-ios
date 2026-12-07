@@ -38,6 +38,7 @@ public final class AppState {
     public var showLoginSheet: Bool = false
     public var showSearchSheet: Bool = false
     public var showProfileSwitcher: Bool = false
+    public var showLogsSheet: Bool = false
 
     private let httpClient: any HTTPClientProtocol
     private var challengeContinuation: CheckedContinuation<String?, Never>?
@@ -218,6 +219,7 @@ public final class AppState {
                 return list
             }
         } catch {
+            DiagnosticLogStore.shared.error("AppState", "loadRecipients failed: \(error.localizedDescription)")
             let cached = (try? schoolMetaRepo.teachers(profileId: profile.id)) ?? []
             if !cached.isEmpty {
                 return cached
@@ -245,6 +247,7 @@ public final class AppState {
             notifyDataChanged()
             return true
         } catch {
+            DiagnosticLogStore.shared.error("AppState", "sendMessage failed: \(error.localizedDescription)")
             lastErrorMessage = error.localizedDescription
             return false
         }
@@ -269,6 +272,7 @@ public final class AppState {
             notifyDataChanged()
             return updated
         } catch {
+            DiagnosticLogStore.shared.error("AppState", "loadHomeworkDetails failed: \(error.localizedDescription)")
             lastErrorMessage = error.localizedDescription
             return event
         }
@@ -296,6 +300,7 @@ public final class AppState {
             let provider = makeProvider()
             try await provider.markAllAnnouncementsRead(profile: profile)
         } catch {
+            DiagnosticLogStore.shared.error("AppState", "markAllAnnouncementsRead failed: \(error.localizedDescription)")
             lastErrorMessage = error.localizedDescription
         }
     }
@@ -316,6 +321,7 @@ public final class AppState {
                 destinationDirectory: destDir
             )
         } catch {
+            DiagnosticLogStore.shared.error("AppState", "downloadMessageAttachment failed: \(error.localizedDescription)")
             lastErrorMessage = error.localizedDescription
             return nil
         }
@@ -337,6 +343,7 @@ public final class AppState {
                 destinationDirectory: destDir
             )
         } catch {
+            DiagnosticLogStore.shared.error("AppState", "downloadHomeworkAttachment failed: \(error.localizedDescription)")
             lastErrorMessage = error.localizedDescription
             return nil
         }
