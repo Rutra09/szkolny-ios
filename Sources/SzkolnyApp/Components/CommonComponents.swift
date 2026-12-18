@@ -4,18 +4,357 @@ import SwiftUI
 import UIKit
 import SzkolnyCore
 
+/// Original Szkolny.eu red unread indicator (`res/drawable/unread_red_circle.xml`).
 public struct UnreadDotView: View {
-    public init() {}
+    public let size: CGFloat
+
+    public init(size: CGFloat = 10) {
+        self.size = size
+    }
 
     public var body: some View {
         Circle()
-            .fill(Color.accentColor)
-            .frame(width: 9, height: 9)
-            .overlay(
-                Circle()
-                    .stroke(Color(uiColor: .systemBackground), lineWidth: 1.5)
-            )
+            .fill(Color(argbHex: 0xFFD32F2F))
+            .frame(width: size, height: size)
             .accessibilityLabel("Nieprzeczytane")
+    }
+}
+
+/// Circular Material 3 `primaryContainer` icon container used on every Szkolny.eu Home card
+/// (`AppStyle.M3.Button.IconButton.Filled.Container`).
+public struct SzkolnyCircleIcon: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
+
+    public let systemImage: String
+    public let size: CGFloat
+
+    public init(systemImage: String, size: CGFloat = 40) {
+        self.systemImage = systemImage
+        self.size = size
+    }
+
+    public var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+        Circle()
+            .fill(palette.primaryContainer)
+            .frame(width: size, height: size)
+            .overlay(
+                Image(systemName: systemImage)
+                    .font(.system(size: size * 0.45, weight: .semibold))
+                    .foregroundStyle(palette.onPrimaryContainer)
+            )
+            .accessibilityHidden(true)
+    }
+}
+
+/// Material 3 Floating Action Button (`primaryContainer`, 16pt corner radius).
+public struct SzkolnyFAB: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
+
+    public let systemImage: String
+    public let accessibilityLabel: String
+    public let action: () -> Void
+
+    public init(systemImage: String, accessibilityLabel: String, action: @escaping () -> Void) {
+        self.systemImage = systemImage
+        self.accessibilityLabel = accessibilityLabel
+        self.action = action
+    }
+
+    public var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(palette.onPrimaryContainer)
+                .frame(width: 56, height: 56)
+                .background(
+                    palette.primaryContainer,
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                )
+                .shadow(color: .black.opacity(colorScheme == .dark ? 0.35 : 0.18), radius: 8, x: 0, y: 4)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+/// Material 3 underline tab bar matching Szkolny.eu Android `TabLayout`.
+public struct SzkolnyM3TabBar<Tab: Hashable & Identifiable>: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
+
+    public let tabs: [Tab]
+    @Binding public var selection: Tab
+    public let title: (Tab) -> String
+
+    public init(tabs: [Tab], selection: Binding<Tab>, title: @escaping (Tab) -> String) {
+        self.tabs = tabs
+        self._selection = selection
+        self.title = title
+    }
+
+    public var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                ForEach(tabs) { tab in
+                    let isSelected = tab == selection
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            selection = tab
+                        }
+                    } label: {
+                        VStack(spacing: 0) {
+                            Text(title(tab))
+                                .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                                .foregroundStyle(isSelected ? palette.primary : palette.onSurfaceVariant)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .padding(.vertical, 12)
+                                .padding(.horizontal, 6)
+                                .frame(maxWidth: .infinity)
+
+                            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                .fill(isSelected ? palette.primary : Color.clear)
+                                .frame(height: 3)
+                                .padding(.horizontal, 12)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .background(palette.surfaceContainerHigh)
+
+            Divider()
+                .overlay(palette.outlineVariant.opacity(0.6))
+        }
+    }
+}
+
+/// Material 3 outlined button toggle group (`MaterialButtonToggleGroup` from `attendance_summary_fragment.xml`).
+public struct SzkolnySegmentedToggle<Option: Hashable & Identifiable>: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
+
+    public let options: [Option]
+    @Binding public var selection: Option
+    public let title: (Option) -> String
+
+    public init(options: [Option], selection: Binding<Option>, title: @escaping (Option) -> String) {
+        self.options = options
+        self._selection = selection
+        self.title = title
+    }
+
+    public var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+
+        HStack(spacing: 0) {
+            ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
+                let isSelected = option == selection
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        selection = option
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        if isSelected {
+                            Image(systemName: "checkmark")
+                                .font(.caption2.weight(.bold))
+                        }
+                        Text(title(option))
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .foregroundStyle(isSelected ? palette.onSecondaryContainer : palette.onSurface)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .padding(.horizontal, 8)
+                    .background(isSelected ? palette.secondaryContainer : Color.clear)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if index < options.count - 1 {
+                    Rectangle()
+                        .fill(palette.outline.opacity(0.6))
+                        .frame(width: 1)
+                }
+            }
+        }
+        .clipShape(Capsule())
+        .overlay(
+            Capsule()
+                .stroke(palette.outline.opacity(0.65), lineWidth: 1)
+        )
+    }
+}
+
+/// Exact SwiftUI port of `szkolny-android` `GradeView.kt`:
+/// - `compact` mode: small 4pt-rounded chip (`bg_rounded_4dp` / `bg_rounded_4dp_outline`) used in collapsed subject rows and Home recent grades.
+/// - `big` mode: 36x36 8pt-rounded square (`bg_rounded_8dp` / `bg_rounded_8dp_outline`) used in expanded grade rows (`grades_item_grade.xml`).
+/// - Proposed grades use outlined style with grade-colored border and primary text.
+public struct SzkolnyGradeChip: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    public enum Style {
+        case compact
+        case big(CGFloat = 36)
+    }
+
+    public let text: String
+    public let colorHex: Int
+    public let isProposed: Bool
+    public let isImproved: Bool
+    public let style: Style
+
+    public init(
+        text: String,
+        colorHex: Int,
+        isProposed: Bool = false,
+        isImproved: Bool = false,
+        style: Style = .compact
+    ) {
+        self.text = text
+        self.colorHex = colorHex
+        self.isProposed = isProposed
+        self.isImproved = isImproved
+        self.style = style
+    }
+
+    private var fillColor: Color {
+        Color(argbHex: colorHex)
+    }
+
+    private var foregroundColor: Color {
+        if isProposed {
+            return colorScheme == .dark ? Color(argbHex: 0xFFE0E2EA) : Color(argbHex: 0xFF181C21)
+        }
+        return Color.gradeTextColor(onBackgroundHex: colorHex)
+    }
+
+    public var body: some View {
+        let displayText = text.trimmingCharacters(in: .whitespaces).isEmpty ? " " : text
+        switch style {
+        case .compact:
+            Text(displayText)
+                .font(.system(size: 13.5, weight: .semibold))
+                .strikethrough(isImproved, color: foregroundColor)
+                .foregroundStyle(foregroundColor)
+                .lineLimit(1)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .frame(minWidth: 22, minHeight: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(isProposed ? Color.clear : fillColor.opacity(isImproved ? 0.55 : 1.0))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .stroke(isProposed ? fillColor : Color.clear, lineWidth: 1.5)
+                )
+
+        case .big(let size):
+            let fontSize: CGFloat = displayText.count <= 2 ? size * 0.52 : (displayText.count <= 4 ? size * 0.36 : size * 0.28)
+            Text(displayText)
+                .font(.system(size: fontSize, weight: .semibold))
+                .strikethrough(isImproved, color: foregroundColor)
+                .foregroundStyle(foregroundColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+                .padding(.horizontal, 3)
+                .frame(width: size, height: size)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(isProposed ? Color.clear : fillColor.opacity(isImproved ? 0.55 : 1.0))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(isProposed ? fillColor : Color.clear, lineWidth: 2)
+                )
+        }
+    }
+}
+
+/// Exact SwiftUI port of `szkolny-android` `AttendanceView` (`bg_rounded_8dp` / `bg_rounded_4dp`).
+public struct SzkolnyAttendanceBadge: View {
+    public let symbol: String
+    public let colorHex: Int
+    public let compact: Bool
+
+    public init(symbol: String, colorHex: Int, compact: Bool = false) {
+        self.symbol = symbol
+        self.colorHex = colorHex
+        self.compact = compact
+    }
+
+    public var body: some View {
+        let fg = Color.gradeTextColor(onBackgroundHex: colorHex)
+        if compact {
+            Text(symbol.isEmpty ? "?" : symbol)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(fg)
+                .lineLimit(1)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(
+                    Color(argbHex: colorHex),
+                    in: RoundedRectangle(cornerRadius: 4, style: .continuous)
+                )
+        } else {
+            Text(symbol.isEmpty ? "?" : symbol)
+                .font(.system(size: symbol.count <= 2 ? 17 : 13, weight: .semibold))
+                .foregroundStyle(fg)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(width: 36, height: 36)
+                .background(
+                    Color(argbHex: colorHex),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+        }
+    }
+}
+
+/// Exact SwiftUI port of `szkolny-android` `AttendanceBar` (20pt tall horizontal stacked proportional bar).
+public struct SzkolnyAttendanceBar: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
+
+    public let buckets: [AttendanceStatBucket]
+    public let height: CGFloat
+
+    public init(buckets: [AttendanceStatBucket], height: CGFloat = 18) {
+        self.buckets = buckets
+        self.height = height
+    }
+
+    public var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+        let total = max(1, buckets.reduce(0) { $0 + $1.count })
+
+        GeometryReader { geo in
+            HStack(spacing: 1) {
+                if buckets.isEmpty {
+                    Rectangle().fill(palette.surfaceVariant)
+                } else {
+                    ForEach(buckets) { bucket in
+                        let fraction = CGFloat(bucket.count) / CGFloat(total)
+                        Rectangle()
+                            .fill(Color(argbHex: bucket.colorHex))
+                            .frame(width: max(2, geo.size.width * fraction))
+                    }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .frame(height: height)
     }
 }
 
@@ -31,16 +370,12 @@ public struct IconBadgeView: View {
     }
 
     public var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-            .fill(color.gradient)
+        Circle()
+            .fill(color)
             .frame(width: size, height: size)
             .overlay(
-                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                    .stroke(Color.white.opacity(0.22), lineWidth: 0.75)
-            )
-            .overlay(
                 Image(systemName: systemImage)
-                    .font(.system(size: size * 0.48, weight: .semibold))
+                    .font(.system(size: size * 0.46, weight: .semibold))
                     .foregroundStyle(.white)
             )
             .accessibilityHidden(true)
@@ -58,8 +393,8 @@ public struct CircularGaugeView: View {
     public init(
         progress: Double,
         ringColor: Color,
-        lineWidth: CGFloat = 10,
-        size: CGFloat = 86,
+        lineWidth: CGFloat = 9,
+        size: CGFloat = 80,
         primaryText: String,
         secondaryText: String
     ) {
@@ -75,31 +410,37 @@ public struct CircularGaugeView: View {
         let clamped = min(max(progress, 0), 1)
         ZStack {
             Circle()
-                .stroke(ringColor.opacity(0.16), lineWidth: lineWidth)
+                .stroke(ringColor.opacity(0.20), lineWidth: lineWidth)
             Circle()
                 .trim(from: 0, to: clamped)
                 .stroke(
-                    ringColor.gradient,
-                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                    ringColor,
+                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .butt)
                 )
                 .rotationEffect(.degrees(-90))
-                .animation(.spring(response: 0.45, dampingFraction: 0.85), value: clamped)
+                .animation(.easeOut(duration: 0.35), value: clamped)
 
-            VStack(spacing: 1) {
-                Text(primaryText)
-                    .font(.system(size: size * 0.22, weight: .bold, design: .rounded).monospacedDigit())
-                    .contentTransition(.numericText())
-                    .foregroundStyle(.primary)
-                Text(secondaryText)
-                    .font(.system(size: max(9, size * 0.115), weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+            if !primaryText.isEmpty || !secondaryText.isEmpty {
+                VStack(spacing: 1) {
+                    if !primaryText.isEmpty {
+                        Text(primaryText)
+                            .font(.system(size: size * 0.22, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(.primary)
+                    }
+                    if !secondaryText.isEmpty {
+                        Text(secondaryText)
+                            .font(.system(size: max(9, size * 0.115), weight: .regular))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
             }
         }
         .frame(width: size, height: size)
     }
 }
 
+/// Backward-compatible GradeBadgeView updated to Szkolny.eu `GradeView` flat Material 3 appearance.
 public struct GradeBadgeView: View {
     public let name: String
     public let colorHex: Int
@@ -116,7 +457,7 @@ public struct GradeBadgeView: View {
         isImproved: Bool = false,
         isImprovement: Bool = false,
         weight: Float? = nil,
-        size: CGFloat = 40
+        size: CGFloat = 36
     ) {
         self.name = name
         self.colorHex = colorHex
@@ -127,74 +468,19 @@ public struct GradeBadgeView: View {
         self.size = size
     }
 
-    private var badgeColor: Color {
-        Color(argbHex: colorHex)
-    }
-
-    private var displayFontSize: CGFloat {
-        let len = name.count
-        if len <= 2 {
-            return size * 0.44
-        } else if len <= 4 {
-            return size * 0.33
-        } else {
-            return size * 0.25
-        }
-    }
-
     public var body: some View {
         ZStack(alignment: .topTrailing) {
-            RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
-                .fill(badgeColor.gradient.opacity(isImproved ? 0.50 : 1.0))
-                .frame(width: size, height: size)
-                .overlay(
-                    RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
-                        .stroke(
-                            isImproved
-                                ? badgeColor
-                                : Color.white.opacity(0.28),
-                            lineWidth: isImproved ? 1.5 : 0.8
-                        )
-                )
-                .shadow(color: badgeColor.opacity(isImproved ? 0.08 : 0.22), radius: 4, y: 2)
-                .overlay(
-                    Text(name.isEmpty ? "?" : name)
-                        .font(.system(size: displayFontSize, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                        .strikethrough(isImproved, color: .white.opacity(0.9))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.55)
-                        .padding(.horizontal, 4)
-                )
+            SzkolnyGradeChip(
+                text: name,
+                colorHex: colorHex,
+                isProposed: false,
+                isImproved: isImproved,
+                style: .big(size)
+            )
 
             if isUnseen {
-                UnreadDotView()
+                UnreadDotView(size: 10)
                     .offset(x: 3, y: -3)
-            } else if isImprovement || isImproved {
-                Circle()
-                    .fill(Color.purple)
-                    .frame(width: 14, height: 14)
-                    .overlay(
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(.white)
-                    )
-                    .overlay(
-                        Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5)
-                    )
-                    .offset(x: 4, y: -4)
-            }
-
-            if let weight, weight > 0 {
-                Text(String(format: "%.0f", weight))
-                    .font(.system(size: max(8, size * 0.21), weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
-                    .background(.regularMaterial, in: Capsule())
-                    .overlay(Capsule().stroke(AppTheme.subtleBorder, lineWidth: 0.5))
-                    .frame(maxWidth: size + 8, maxHeight: size + 6, alignment: .bottomTrailing)
-                    .offset(x: 4, y: 4)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -203,6 +489,9 @@ public struct GradeBadgeView: View {
 }
 
 public struct EmptyStateView: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
+
     public let systemImage: String
     public let title: String
     public let subtitle: String
@@ -214,16 +503,32 @@ public struct EmptyStateView: View {
     }
 
     public var body: some View {
-        ContentUnavailableView {
-            Label(title, systemImage: systemImage)
-        } description: {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+        VStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.system(size: 46, weight: .light))
+                .foregroundStyle(palette.primary.opacity(0.75))
+
+            Text(title)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(palette.primary)
+                .multilineTextAlignment(.center)
+
             Text(subtitle)
+                .font(.subheadline)
+                .foregroundStyle(palette.onSurfaceVariant)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.vertical, 32)
     }
 }
 
 public struct SyncProgressBanner: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
+
     public let progress: SyncProgress
 
     public init(progress: SyncProgress) {
@@ -231,30 +536,36 @@ public struct SyncProgressBanner: View {
     }
 
     public var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 ProgressView()
                     .controlSize(.small)
+                    .tint(palette.primary)
                 Text(progress.stepMessage)
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(palette.onSurface)
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 Text("\(Int((max(0, min(1, progress.progress)) * 100).rounded()))%")
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.onSurfaceVariant)
             }
             ProgressView(value: max(0, min(1, progress.progress)), total: 1.0)
                 .progressViewStyle(.linear)
+                .tint(palette.primary)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(AppTheme.subtleBorder, lineWidth: 1)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(
+            palette.surfaceContainerHighest,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
         )
-        .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(palette.outlineVariant, lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.14), radius: 8, y: 4)
     }
 }
 
@@ -286,18 +597,23 @@ public struct ProfileAvatarView: View {
 
     public var body: some View {
         Circle()
-            .fill(avatarColor.gradient)
+            .fill(avatarColor)
             .frame(width: size, height: size)
             .overlay(
                 Text(initials)
-                    .font(.system(size: size * 0.4, weight: .semibold, design: .rounded))
+                    .font(.system(size: size * 0.40, weight: .medium))
                     .foregroundStyle(.white)
             )
             .accessibilityHidden(true)
     }
 }
 
+/// Szkolny.eu Material 3 Filled Card with circular `primaryContainer` header icon
+/// (`card_home.xml` + `IconicsMaterialButton`).
 public struct CardSectionView<Content: View>: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
+
     public let title: String
     public let systemImage: String
     public let accentColor: Color?
@@ -322,39 +638,34 @@ public struct CardSectionView<Content: View>: View {
     }
 
     public var body: some View {
-        let iconTint = accentColor ?? Color.accentColor
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
         VStack(alignment: .leading, spacing: 12) {
             if let onTapHeader {
                 Button(action: onTapHeader) {
-                    headerRow(iconTint: iconTint, showChevron: true)
+                    headerRow(palette: palette)
                 }
                 .buttonStyle(.plain)
             } else {
-                headerRow(iconTint: iconTint, showChevron: false)
+                headerRow(palette: palette)
             }
             content()
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .higCard()
+        .szkolnyCard(cornerRadius: AppTheme.homeCardCornerRadius, useHighestContainer: true)
     }
 
-    private func headerRow(iconTint: Color, showChevron: Bool) -> some View {
-        HStack(spacing: 8) {
-            IconBadgeView(systemImage: systemImage, color: iconTint, size: 26)
+    private func headerRow(palette: SzkolnyPalette) -> some View {
+        HStack(spacing: 12) {
+            SzkolnyCircleIcon(systemImage: systemImage, size: 40)
             Text(title)
                 .font(.headline)
-                .foregroundStyle(.primary)
+                .foregroundStyle(palette.primary)
             Spacer(minLength: 4)
             if let trailingLabel, !trailingLabel.isEmpty {
                 Text(trailingLabel)
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(iconTint)
-            }
-            if showChevron {
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(palette.primary)
             }
         }
     }
@@ -416,11 +727,9 @@ public struct HTMLTextView: View {
            ) {
             let mutable = NSMutableAttributedString(attributedString: nsAttr)
             let fullRange = NSRange(location: 0, length: mutable.length)
-            // Remove hardcoded black foreground color so system dark/light mode colors work cleanly
             mutable.removeAttribute(.foregroundColor, range: fullRange)
             mutable.removeAttribute(.backgroundColor, range: fullRange)
 
-            // Detect plain-text URLs that were not wrapped in <a>
             if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
                 let text = mutable.string
                 let matches = detector.matches(in: text, options: [], range: fullRange)

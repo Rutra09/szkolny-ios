@@ -5,12 +5,15 @@ import SzkolnyCore
 
 public struct NotificationsView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var notifications: [AppNotificationRecord] = []
 
     public init() {}
 
     public var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+
         Group {
             if notifications.isEmpty {
                 EmptyStateView(
@@ -19,21 +22,24 @@ public struct NotificationsView: View {
                     subtitle: "Historia powiadomień o nowych ocenach, wiadomościach i zmianach pojawi się tutaj."
                 )
             } else {
-                List {
-                    ForEach(Array(notifications.enumerated()), id: \.offset) { _, item in
-                        Button {
-                            if let target = item.navTarget {
-                                appState.selectedNavTarget = target
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(notifications.enumerated()), id: \.offset) { _, item in
+                            Button {
+                                if let target = item.navTarget {
+                                    appState.selectedNavTarget = target
+                                }
+                            } label: {
+                                szkolnyNotificationRow(item, palette: palette)
                             }
-                        } label: {
-                            notificationRow(item)
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.bottom, 24)
                 }
-                .listStyle(.plain)
             }
         }
+        .background(palette.background)
         .navigationTitle("Powiadomienia")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -41,7 +47,7 @@ public struct NotificationsView: View {
                     Button {
                         Task { await appState.markEverythingAsRead() }
                     } label: {
-                        Image(systemName: "checkmark.circle.fill")
+                        Image(systemName: "eye")
                     }
                     .accessibilityLabel("Oznacz wszystko jako przeczytane")
                 }
@@ -64,64 +70,66 @@ public struct NotificationsView: View {
         }
     }
 
-    private func notificationRow(_ item: AppNotificationRecord) -> some View {
-        let style = iconStyle(for: item.type)
+    /// Exact SwiftUI port of `szkolny-android/res/layout/notifications_list_item.xml`.
+    private func szkolnyNotificationRow(_ item: AppNotificationRecord, palette: SzkolnyPalette) -> some View {
+        let iconName = iconName(for: item.type)
 
-        return HStack(alignment: .top, spacing: 12) {
-            Image(systemName: style.icon)
-                .font(.body)
-                .foregroundStyle(.white)
-                .frame(width: 34, height: 34)
-                .background(style.color, in: RoundedRectangle(cornerRadius: 9))
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: iconName)
+                    .font(.body)
+                    .foregroundStyle(palette.primary)
+                    .frame(width: 24, height: 24)
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(item.title)
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    Text(SchoolDate.formatTimestampPL(item.addedDate))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
+                Text(item.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.primary)
+                    .lineLimit(1)
 
-                Text(item.textLong ?? item.text)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(3)
-
-                if let profileName = item.profileName, !profileName.isEmpty {
-                    Text(profileName)
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
+                Spacer()
             }
 
-            if item.navTarget != nil {
-                Image(systemName: "chevron.right")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .padding(.top, 4)
-            }
+            Text(item.textLong ?? item.text)
+                .font(.subheadline)
+                .foregroundStyle(palette.onSurface)
+                .multilineTextAlignment(.leading)
+                .lineLimit(3)
+
+            Text(metaLine(for: item))
+                .font(.caption)
+                .foregroundStyle(palette.onSurfaceVariant)
+
+            Divider()
+                .overlay(palette.outlineVariant.opacity(0.5))
+                .padding(.top, 10)
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .contentShape(Rectangle())
     }
 
-    private func iconStyle(for type: NotificationType) -> (icon: String, color: Color) {
+    private func metaLine(for item: AppNotificationRecord) -> String {
+        let dateStr = SchoolDate.formatTimestampPL(item.addedDate)
+        if let profileName = item.profileName, !profileName.isEmpty {
+            return "\(profileName) • \(dateStr)"
+        }
+        return dateStr
+    }
+
+    private func iconName(for type: NotificationType) -> String {
         switch type {
-        case .grade: return ("graduationcap.fill", .blue)
-        case .message: return ("envelope.fill", .indigo)
-        case .event: return ("calendar", .orange)
-        case .homework: return ("book.closed.fill", .brown)
-        case .attendance: return ("checkmark.circle.fill", .green)
-        case .notice: return ("star.bubble.fill", .purple)
-        case .announcement: return ("megaphone.fill", .teal)
-        case .timetableChanged, .timetableLessonChange: return ("calendar.badge.exclamationmark", .red)
-        case .luckyNumber: return ("sparkles", .yellow)
-        case .teacherAbsence: return ("person.crop.circle.badge.exclamationmark", .orange)
-        case .error: return ("exclamationmark.triangle.fill", .red)
-        case .update, .general: return ("bell.fill", AppTheme.accentColor(for: appState.settings.colorTheme))
+        case .grade: return "5.square"
+        case .message: return "envelope"
+        case .event: return "calendar"
+        case .homework: return "book"
+        case .attendance: return "calendar.badge.minus"
+        case .notice: return "face.smiling"
+        case .announcement: return "megaphone"
+        case .timetableChanged, .timetableLessonChange: return "calendar.day.timeline.left"
+        case .luckyNumber: return "sparkles"
+        case .teacherAbsence: return "person.crop.circle.badge.exclamationmark"
+        case .error: return "exclamationmark.triangle"
+        case .update, .general: return "bell"
         }
     }
 

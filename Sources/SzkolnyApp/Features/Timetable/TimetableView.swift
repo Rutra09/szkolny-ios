@@ -5,11 +5,13 @@ import SzkolnyCore
 
 public struct TimetableView: View {
     @Environment(AppState.self) private var appState
-    @Namespace private var dayPillNamespace
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var selectedWeekMonday: SchoolDate = SchoolDate.today().mondayOfWeek()
     @State private var selectedDate: SchoolDate = SchoolDate.today()
     @State private var weekLessons: [LessonFull] = []
+    @State private var weekEvents: [EventFull] = []
+    @State private var weekAttendances: [AttendanceFull] = []
     @State private var manualEntries: [TimetableManualRecord] = []
     @State private var subjectsMap: [Int64: SubjectRecord] = [:]
     @State private var teachersMap: [Int64: TeacherRecord] = [:]
@@ -23,34 +25,61 @@ public struct TimetableView: View {
     public init() {}
 
     public var body: some View {
-        VStack(spacing: 0) {
-            weekSwitcherHeader
-            dayStrip
-            if autoSwitchReason != .today && selectedDate != SchoolDate.today() {
-                autoSwitchBanner
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+
+        ZStack(alignment: .bottomTrailing) {
+            VStack(spacing: 0) {
+                weekHeaderBar(palette: palette)
+                dayTabStrip(palette: palette)
+
+                if autoSwitchReason != .today && selectedDate != SchoolDate.today() {
+                    autoSwitchBanner(palette: palette)
+                }
+
+                Divider()
+                    .overlay(palette.outlineVariant.opacity(0.6))
+
+                dayTimeGridContent(palette: palette)
             }
-            Divider()
-            lessonsContent
+            .background(palette.background)
+
+            SzkolnyFAB(
+                systemImage: "plus",
+                accessibilityLabel: "Dodaj własną lekcję"
+            ) {
+                showAddManualSheet = true
+            }
+            .padding(.trailing, 16)
+            .padding(.bottom, 16)
         }
         .navigationTitle("Plan lekcji")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                if selectedDate != SchoolDate.today() {
+                    Button("Dziś") {
+                        let today = SchoolDate.today()
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            selectedWeekMonday = today.mondayOfWeek()
+                            selectedDate = today
+                            autoSwitchReason = .today
+                        }
+                    }
+                    .font(.subheadline.weight(.medium))
+                }
+
                 Button {
                     Task {
                         await appState.syncActiveProfile(features: [.timetable], weekStart: selectedWeekMonday)
                     }
                 } label: {
-                    Image(systemName: "arrow.clockwise")
+                    if appState.isSyncing {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                    }
                 }
                 .disabled(appState.isSyncing)
                 .accessibilityLabel("Odśwież tydzień")
-
-                Button {
-                    showAddManualSheet = true
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .accessibilityLabel("Dodaj własną lekcję")
             }
         }
         .sensoryFeedback(.selection, trigger: selectedDate)
@@ -75,77 +104,29 @@ public struct TimetableView: View {
         }
     }
 
-    private var autoSwitchBanner: some View {
-        let accent = AppTheme.accentColor(for: appState.settings.colorTheme)
-        let msg = autoSwitchReason == .afterTodayLessons
-            ? "Dzisiejsze lekcje się skończyły — pokazuję \(selectedDate.weekdayNamePL.lowercased())"
-            : "Dzień wolny — pokazuję \(selectedDate.weekdayNamePL.lowercased())"
+    // MARK: - Week Switcher + Material 3 Day Tab Strip (`fragment_timetable_v2.xml`)
 
-        return HStack(spacing: 8) {
-            Image(systemName: "arrow.uturn.forward.circle.fill")
-                .foregroundStyle(accent)
-            Text(msg)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Spacer()
-            Button("Dziś") {
-                let today = SchoolDate.today()
-                withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
-                    selectedWeekMonday = today.mondayOfWeek()
-                    selectedDate = today
-                    autoSwitchReason = .today
-                }
-            }
-            .font(.caption.weight(.bold))
-            .buttonStyle(.bordered)
-            .controlSize(.mini)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        .background(accent.opacity(0.08))
-    }
-
-    private var weekSwitcherHeader: some View {
+    private func weekHeaderBar(palette: SzkolnyPalette) -> some View {
         let weekSunday = selectedWeekMonday.addingDays(6)
-        let accent = AppTheme.accentColor(for: appState.settings.colorTheme)
 
         return HStack(spacing: 12) {
             Button {
                 shiftWeek(by: -7)
             } label: {
                 Image(systemName: "chevron.left")
-                    .font(.body.weight(.semibold))
-                    .padding(8)
-                    .background(.quaternary.opacity(0.6), in: Circle())
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.onSurfaceVariant)
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Poprzedni tydzień")
 
             Spacer()
 
-            Button {
-                let today = SchoolDate.today()
-                selectedWeekMonday = today.mondayOfWeek()
-                selectedDate = today
-                autoSwitchReason = .today
-            } label: {
-                VStack(spacing: 2) {
-                    Text("\(selectedWeekMonday.shortFormattedPL) – \(weekSunday.formattedPL)")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                    if selectedWeekMonday != SchoolDate.today().mondayOfWeek() {
-                        Text("Wróć do bieżącego tygodnia")
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(accent)
-                    } else {
-                        Text("Bieżący tydzień")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
+            Text("\(selectedWeekMonday.shortFormattedPL) – \(weekSunday.formattedPL)")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(palette.onSurface)
 
             Spacer()
 
@@ -153,24 +134,24 @@ public struct TimetableView: View {
                 shiftWeek(by: 7)
             } label: {
                 Image(systemName: "chevron.right")
-                    .font(.body.weight(.semibold))
-                    .padding(8)
-                    .background(.quaternary.opacity(0.6), in: Circle())
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.onSurfaceVariant)
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Następny tydzień")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(Color(.secondarySystemGroupedBackground))
+        .padding(.horizontal, 12)
+        .padding(.top, 4)
+        .background(palette.surfaceContainerHigh)
     }
 
-    private var dayStrip: some View {
+    private func dayTabStrip(palette: SzkolnyPalette) -> some View {
         let days = (0..<7).map { selectedWeekMonday.addingDays($0) }
         let today = SchoolDate.today()
-        let accent = AppTheme.accentColor(for: appState.settings.colorTheme)
 
-        return HStack(spacing: 6) {
+        return HStack(spacing: 0) {
             ForEach(days, id: \.value) { day in
                 let isSelected = day == selectedDate
                 let isToday = day == today
@@ -178,177 +159,132 @@ public struct TimetableView: View {
                 let hasChanges = dayLessons.contains { $0.lesson.isCancelled || $0.lesson.isChange }
 
                 Button {
-                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                    withAnimation(.easeInOut(duration: 0.18)) {
                         selectedDate = day
+                        if day == today { autoSwitchReason = .today }
                     }
                 } label: {
-                    VStack(spacing: 4) {
+                    VStack(spacing: 3) {
                         Text(day.weekdayShortPL)
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(isSelected ? .white : .secondary)
+                            .font(.caption.weight(isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? palette.primary : (isToday ? palette.primary : palette.onSurfaceVariant))
 
-                        Text("\(day.day)")
-                            .font(.subheadline.weight(isSelected || isToday ? .bold : .medium))
-                            .foregroundStyle(isSelected ? .white : (isToday ? accent : .primary))
-
-                        HStack(spacing: 3) {
-                            if !dayLessons.isEmpty {
+                        HStack(spacing: 2) {
+                            Text(day.shortFormattedPL)
+                                .font(.caption2.monospacedDigit().weight(isSelected || isToday ? .semibold : .regular))
+                                .foregroundStyle(isSelected ? palette.primary : palette.onSurfaceVariant)
+                            if hasChanges {
                                 Circle()
-                                    .fill(isSelected ? Color.white : (hasChanges ? Color.orange : accent))
-                                    .frame(width: 5, height: 5)
-                            } else {
-                                Circle()
-                                    .fill(Color.clear)
+                                    .fill(palette.error)
                                     .frame(width: 5, height: 5)
                             }
                         }
+
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(isSelected ? palette.primary : Color.clear)
+                            .frame(height: 3)
+                            .padding(.top, 4)
+                            .padding(.horizontal, 6)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background {
-                        if isSelected {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(accent.gradient)
-                                .matchedGeometryEffect(id: "dayPill", in: dayPillNamespace)
-                        } else if isToday {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(accent.opacity(0.12))
-                        }
-                    }
+                    .padding(.top, 6)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Color(.secondarySystemGroupedBackground))
+        .padding(.horizontal, 4)
+        .background(palette.surfaceContainerHigh)
     }
 
-    private var lessonsContent: some View {
+    private func autoSwitchBanner(palette: SzkolnyPalette) -> some View {
+        let msg = autoSwitchReason == .afterTodayLessons
+            ? "Dzisiejsze lekcje się skończyły — pokazuję \(selectedDate.weekdayNamePL.lowercased())"
+            : "Dzień wolny — pokazuję \(selectedDate.weekdayNamePL.lowercased())"
+
+        return HStack(spacing: 8) {
+            Image(systemName: "arrow.uturn.forward")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(palette.onSecondaryContainer)
+            Text(msg)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(palette.onSecondaryContainer)
+                .lineLimit(1)
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(palette.secondaryContainer.opacity(0.75))
+    }
+
+    // MARK: - Proportional Time-Grid Day View (`timetable_day_fragment.xml` + `timetable_lesson.xml`)
+
+    private func dayTimeGridContent(palette: SzkolnyPalette) -> some View {
         let dayLessons = lessons(for: selectedDate)
+        let dayEvents = weekEvents.filter { $0.event.date == selectedDate.value }
+        let dayAttendances = weekAttendances.filter { $0.attendance.date == selectedDate.value }
         let isToday = selectedDate == SchoolDate.today()
 
         return Group {
             if dayLessons.isEmpty {
                 ScrollView {
                     EmptyStateView(
-                        systemImage: "calendar.badge.clock",
+                        systemImage: "calendar",
                         title: "Brak lekcji",
-                        subtitle: "W dniu \(selectedDate.weekdayNamePL.lowercased()) (\(selectedDate.formattedPL)) nie zaplanowano żadnych zajęć."
+                        subtitle: "W dniu \(selectedDate.weekdayNamePL.lowercased()) (\(selectedDate.formattedPL)) nie zaplanowano żadnych lekcji."
                     )
                     .padding(.top, 48)
-                    .frame(maxWidth: .infinity)
                 }
-                .background(AppTheme.pageBackground)
                 .refreshable {
                     await appState.syncActiveProfile(features: [.timetable], weekStart: selectedWeekMonday)
                 }
             } else {
-                TimelineView(.periodic(from: .now, by: 15)) { context in
-                    let status = isToday
-                        ? appState.timetableManager.liveStatus(
-                            todayLessons: dayLessons,
+                let startHour = max(6, min(8, dayLessons.compactMap { $0.lesson.displayStartTime?.hour }.min() ?? 8))
+                let maxEndH = dayLessons.compactMap { lesson -> Int? in
+                    guard let end = lesson.lesson.displayEndTime else { return nil }
+                    return end.minute > 0 ? end.hour + 1 : end.hour
+                }.max() ?? 16
+                let endHour = min(22, max(startHour + 4, maxEndH))
+
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    ScrollView {
+                        SzkolnyTimetableDayGrid(
+                            lessons: dayLessons,
+                            events: dayEvents,
+                            attendances: dayAttendances,
+                            startHour: startHour,
+                            endHour: endHour,
+                            isToday: isToday,
+                            nowDate: context.date,
                             bellSyncOffsetSeconds: appState.settings.bellSyncOffsetSeconds,
-                            now: context.date
-                        )
-                        : .noLessonsToday
-
-                    List {
-                        if isToday {
-                            liveStatusBanner(status: status)
-                        }
-
-                        Section {
-                            ForEach(dayLessons) { item in
-                                let activeInfo = activeLessonInfo(for: item, in: status)
-                                Button {
-                                    selectedLesson = item
-                                } label: {
-                                    TimetableLessonRow(
-                                        item: item,
-                                        subjectColorHex: item.lesson.displaySubjectId.flatMap { subjectsMap[$0]?.color } ?? item.lesson.color,
-                                        isActive: activeInfo.isActive,
-                                        remainingSeconds: activeInfo.remainingSeconds,
-                                        progress: activeInfo.progress,
-                                        accentColor: AppTheme.accentColor(for: appState.settings.colorTheme)
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                            palette: palette,
+                            onSelectLesson: { lesson in
+                                selectedLesson = lesson
                             }
-                        } header: {
-                            Text("\(selectedDate.weekdayNamePL), \(selectedDate.formattedPL)")
-                        }
+                        )
+                        .padding(.top, 12)
+                        .padding(.bottom, 88)
                     }
-                    .listStyle(.insetGrouped)
                     .refreshable {
                         await appState.syncActiveProfile(features: [.timetable], weekStart: selectedWeekMonday)
                     }
                 }
             }
         }
+        .gesture(
+            DragGesture(minimumDistance: 40)
+                .onEnded { value in
+                    guard abs(value.translation.width) > abs(value.translation.height) * 1.4 else { return }
+                    if value.translation.width < -50 {
+                        stepDay(by: 1)
+                    } else if value.translation.width > 50 {
+                        stepDay(by: -1)
+                    }
+                }
+        )
     }
 
-    @ViewBuilder
-    private func liveStatusBanner(status: LiveLessonStatus) -> some View {
-        let accent = AppTheme.accentColor(for: appState.settings.colorTheme)
-        switch status {
-        case .activeLesson(let lesson, let remainingSeconds, let progress):
-            Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Label("Trwa lekcja", systemImage: "bell.and.waves.left.and.right.fill")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(accent)
-                        Spacer()
-                        Text("Koniec za \(TimetableManager.formatCountdown(remainingSeconds))")
-                            .font(.caption.monospacedDigit().weight(.semibold))
-                            .foregroundStyle(accent)
-                    }
-                    Text(lesson.subjectName)
-                        .font(.headline)
-                    ProgressView(value: min(max(progress, 0), 1))
-                        .tint(accent)
-                }
-                .padding(.vertical, 4)
-            }
-        case .breakBeforeLesson(let nextLesson, let remainingSeconds):
-            Section {
-                HStack(spacing: 12) {
-                    Image(systemName: "cup.and.saucer.fill")
-                        .font(.title3)
-                        .foregroundStyle(.orange)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Przerwa • Następna: \(nextLesson.subjectName)")
-                            .font(.subheadline.weight(.semibold))
-                        if let room = nextLesson.lesson.displayClassroom, !room.isEmpty {
-                            Text("Sala \(room)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
-                    Text(TimetableManager.formatCountdown(remainingSeconds))
-                        .font(.subheadline.monospacedDigit().weight(.bold))
-                        .foregroundStyle(.orange)
-                }
-                .padding(.vertical, 4)
-            }
-        case .afterLessons, .noLessonsToday:
-            EmptyView()
-        }
-    }
-
-    private func activeLessonInfo(
-        for item: LessonFull,
-        in status: LiveLessonStatus
-    ) -> (isActive: Bool, remainingSeconds: Int?, progress: Double?) {
-        if case .activeLesson(let active, let remaining, let progress) = status,
-           active.id == item.id {
-            return (true, remaining, progress)
-        }
-        return (false, nil, nil)
-    }
+    // MARK: - Data & Navigation Helpers
 
     private func lessons(for date: SchoolDate) -> [LessonFull] {
         appState.timetableManager.lessonsForDay(
@@ -359,6 +295,15 @@ public struct TimetableView: View {
             teachers: teachersMap,
             teams: teamsMap
         )
+    }
+
+    private func stepDay(by delta: Int) {
+        let next = selectedDate.addingDays(delta)
+        withAnimation(.easeInOut(duration: 0.18)) {
+            selectedDate = next
+            selectedWeekMonday = next.mondayOfWeek()
+            autoSwitchReason = .today
+        }
     }
 
     private func shiftWeek(by days: Int) {
@@ -372,6 +317,8 @@ public struct TimetableView: View {
     private func loadWeekData(autoSelectNextIfEnded: Bool) {
         guard let profile = appState.activeProfile else {
             weekLessons = []
+            weekEvents = []
+            weekAttendances = []
             manualEntries = []
             subjectsMap = [:]
             teachersMap = [:]
@@ -413,134 +360,312 @@ public struct TimetableView: View {
 
         let sunday = selectedWeekMonday.addingDays(6)
         weekLessons = (try? appState.timetableRepo.lessons(profileId: profile.id, from: selectedWeekMonday, to: sunday)) ?? []
+        let allEvents = (try? appState.agendaRepo.events(profileId: profile.id)) ?? []
+        weekEvents = allEvents.filter { $0.event.date >= selectedWeekMonday.value && $0.event.date <= sunday.value }
+        let allAttendances = (try? appState.attendanceRepo.attendances(profileId: profile.id)) ?? []
+        weekAttendances = allAttendances.filter { $0.attendance.date >= selectedWeekMonday.value && $0.attendance.date <= sunday.value }
     }
 }
 
-private struct TimetableLessonRow: View {
-    let item: LessonFull
-    let subjectColorHex: Int?
-    let isActive: Bool
-    let remainingSeconds: Int?
-    let progress: Double?
-    let accentColor: Color
+// MARK: - Szkolny.eu Proportional DayView Grid (`timetable_day_fragment.xml` + `timetable_lesson.xml`)
+
+private struct SzkolnyTimetableDayGrid: View {
+    let lessons: [LessonFull]
+    let events: [EventFull]
+    let attendances: [AttendanceFull]
+    let startHour: Int
+    let endHour: Int
+    let isToday: Bool
+    let nowDate: Date
+    let bellSyncOffsetSeconds: Int
+    let palette: SzkolnyPalette
+    let onSelectLesson: (LessonFull) -> Void
+
+    private let halfHourHeight: CGFloat = 62
+    private var hourHeight: CGFloat { halfHourHeight * 2 }
+    private var minuteHeight: CGFloat { hourHeight / 60.0 }
+    private let hourLabelWidth: CGFloat = 44
+    private let horizontalPadding: CGFloat = 10
+
+    private struct PositionedLesson: Identifiable {
+        let id: Int64
+        let item: LessonFull
+        let startMinute: Int
+        let endMinute: Int
+        let columnIndex: Int
+        let columnCount: Int
+    }
+
+    private var positionedLessons: [PositionedLesson] {
+        let raw: [(item: LessonFull, start: Int, end: Int)] = lessons.compactMap { item in
+            guard let start = item.lesson.displayStartTime else { return nil }
+            let end = item.lesson.displayEndTime ?? SchoolTime.fromSeconds(start.inSeconds + 45 * 60)
+            let sMin = start.inMinutes
+            let eMin = max(sMin + 35, end.inMinutes)
+            return (item, sMin, eMin)
+        }.sorted { a, b in
+            if a.start != b.start { return a.start < b.start }
+            return a.item.id < b.item.id
+        }
+
+        // Partition overlapping lessons into side-by-side columns (e.g. cancelled + replacement)
+        var result: [PositionedLesson] = []
+        var group: [(item: LessonFull, start: Int, end: Int)] = []
+        var groupMaxEnd = -1
+
+        func flushGroup() {
+            guard !group.isEmpty else { return }
+            let count = group.count
+            for (idx, entry) in group.enumerated() {
+                result.append(PositionedLesson(
+                    id: entry.item.id,
+                    item: entry.item,
+                    startMinute: entry.start,
+                    endMinute: entry.end,
+                    columnIndex: idx,
+                    columnCount: count
+                ))
+            }
+            group = []
+            groupMaxEnd = -1
+        }
+
+        for entry in raw {
+            if group.isEmpty || entry.start < groupMaxEnd {
+                group.append(entry)
+                groupMaxEnd = max(groupMaxEnd, entry.end)
+            } else {
+                flushGroup()
+                group.append(entry)
+                groupMaxEnd = entry.end
+            }
+        }
+        flushGroup()
+        return result
+    }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(spacing: 2) {
-                if let num = item.lesson.displayLessonNumber {
-                    Text("\(num)")
-                        .font(.headline.monospacedDigit())
-                        .foregroundStyle(isActive ? accentColor : .primary)
-                } else {
-                    Text("•")
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-                }
-                if let start = item.lesson.displayStartTime?.formattedHM {
-                    Text(start)
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                if let end = item.lesson.displayEndTime?.formattedHM {
-                    Text(end)
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .frame(width: 44, alignment: .center)
+        let totalHours = max(1, endHour - startHour)
+        let totalHeight = CGFloat(totalHours) * hourHeight + 24
 
-            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                .fill(barColor)
-                .frame(width: 4)
+        GeometryReader { geo in
+            let gridLeft = horizontalPadding + hourLabelWidth + 8
+            let gridWidth = max(120, geo.size.width - gridLeft - horizontalPadding)
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(item.subjectName.isEmpty ? "Lekcja" : item.subjectName)
-                        .font(.body.weight(.semibold))
-                        .strikethrough(item.lesson.isCancelled)
-                        .foregroundStyle(item.lesson.isCancelled ? .secondary : .primary)
-                        .lineLimit(2)
+            ZStack(alignment: .topLeading) {
+                // Hour & half-hour labels and dividers
+                ForEach(startHour...endHour, id: \.self) { hour in
+                    let y = CGFloat(hour - startHour) * hourHeight + 10
 
-                    if !item.seen {
-                        UnreadDotView()
-                    }
+                    Text("\(hour):00")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(palette.onSurfaceVariant)
+                        .frame(width: hourLabelWidth, alignment: .trailing)
+                        .position(x: horizontalPadding + hourLabelWidth / 2, y: y)
 
-                    Spacer(minLength: 4)
+                    Rectangle()
+                        .fill(palette.outlineVariant.opacity(0.65))
+                        .frame(width: gridWidth, height: 1)
+                        .offset(x: gridLeft, y: y)
 
-                    if isActive, let remainingSeconds {
-                        Text(TimetableManager.formatCountdown(remainingSeconds))
-                            .font(.caption2.monospacedDigit().weight(.bold))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(accentColor.opacity(0.16), in: Capsule())
-                            .foregroundStyle(accentColor)
+                    if hour < endHour {
+                        Rectangle()
+                            .fill(palette.outlineVariant.opacity(0.28))
+                            .frame(width: gridWidth, height: 1)
+                            .offset(x: gridLeft, y: y + halfHourHeight)
                     }
                 }
 
-                HStack(spacing: 8) {
-                    if let room = item.lesson.displayClassroom, !room.isEmpty {
-                        Label(room, systemImage: "door.left.hand.closed")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                // Lesson cards positioned on the time axis
+                ForEach(positionedLessons) { placed in
+                    let topOffset = CGFloat(placed.startMinute - startHour * 60) * minuteHeight + 10
+                    let rawHeight = CGFloat(placed.endMinute - placed.startMinute) * minuteHeight
+                    let cardHeight = max(78, rawHeight - 3)
+                    let colWidth = gridWidth / CGFloat(placed.columnCount)
+                    let xOffset = gridLeft + CGFloat(placed.columnIndex) * colWidth
+
+                    let matchedEvents = events.filter { ev in
+                        if let t = ev.event.schoolTime, let lt = placed.item.lesson.displayStartTime {
+                            return t.value == lt.value
+                        }
+                        return false
                     }
-                    if !item.teacherName.isEmpty {
-                        Label(item.teacherName, systemImage: "person")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                    let matchedAttendance = attendances.first { att in
+                        if let t = att.attendance.schoolTime, let lt = placed.item.lesson.displayStartTime {
+                            return t.value == lt.value
+                        }
+                        return false
                     }
+
+                    Button {
+                        onSelectLesson(placed.item)
+                    } label: {
+                        SzkolnyTimetableLessonCard(
+                            item: placed.item,
+                            events: Array(matchedEvents.prefix(3)),
+                            attendance: matchedAttendance,
+                            palette: palette
+                        )
+                        .frame(width: max(60, colWidth - 3), height: cardHeight)
+                    }
+                    .buttonStyle(.plain)
+                    .offset(x: xOffset + 1.5, y: topOffset + 1.5)
                 }
 
-                if !item.teamName.isEmpty {
-                    Text(item.teamName)
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
+                // Live Current Time Indicator (`timeIndicatorMarker` + `timeIndicator`)
+                if isToday {
+                    let syncedNow = SchoolTime.now(date: nowDate.addingTimeInterval(TimeInterval(bellSyncOffsetSeconds)))
+                    let nowMinutes = Double(syncedNow.inSeconds) / 60.0
+                    let startMinutes = Double(startHour * 60)
+                    let endMinutes = Double(endHour * 60)
+                    if nowMinutes >= startMinutes && nowMinutes <= endMinutes {
+                        let y = CGFloat(nowMinutes - startMinutes) * minuteHeight + 10
 
-                HStack(spacing: 6) {
-                    if let annotation = item.annotationText {
-                        Text(annotation)
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(badgeColor.opacity(0.15), in: Capsule())
-                            .foregroundStyle(badgeColor)
+                        HStack(spacing: 0) {
+                            Image(systemName: "arrowtriangle.right.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(palette.tertiary)
+                            Rectangle()
+                                .fill(palette.tertiary)
+                                .frame(height: 1.5)
+                        }
+                        .frame(width: geo.size.width - horizontalPadding * 2)
+                        .offset(x: horizontalPadding, y: y - 6)
                     }
-
-                    if item.isManualOverride {
-                        Text("Własna")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Color.purple.opacity(0.15), in: Capsule())
-                            .foregroundStyle(.purple)
-                    }
-                }
-
-                if isActive, let progress {
-                    ProgressView(value: min(max(progress, 0), 1))
-                        .tint(accentColor)
-                        .padding(.top, 2)
                 }
             }
         }
-        .padding(.vertical, 6)
-        .padding(.horizontal, isActive ? 8 : 0)
+        .frame(height: totalHeight)
+    }
+}
+
+/// Exact SwiftUI port of `szkolny-android/res/layout/timetable_lesson.xml`.
+private struct SzkolnyTimetableLessonCard: View {
+    let item: LessonFull
+    let events: [EventFull]
+    let attendance: AttendanceFull?
+    let palette: SzkolnyPalette
+
+    var body: some View {
+        let isCancelled = item.lesson.isCancelled
+        let hasAnnotation = item.annotationText != nil
+
+        VStack(alignment: .leading, spacing: 2) {
+            // Top row: Subject name + Unread dot + Attendance icon + Large lesson number + Event dots
+            HStack(alignment: .top, spacing: 6) {
+                Text(item.subjectName.isEmpty ? "Lekcja" : item.subjectName)
+                    .font(.subheadline.weight(.semibold))
+                    .strikethrough(isCancelled)
+                    .foregroundStyle(isCancelled ? palette.onSurfaceVariant : palette.primary)
+                    .lineLimit(hasAnnotation ? 1 : 2)
+                    .minimumScaleFactor(0.85)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                VStack(alignment: .trailing, spacing: 3) {
+                    HStack(spacing: 5) {
+                        if !item.seen && item.lesson.type != LessonRecord.typeNormal {
+                            UnreadDotView(size: 9)
+                        }
+
+                        if let attendance {
+                            Circle()
+                                .fill(Color(argbHex: attendance.attendance.typeColor ?? 0xFF4CAF50))
+                                .frame(width: 14, height: 14)
+                                .overlay(
+                                    Text(attendance.attendance.typeSymbol.prefix(1))
+                                        .font(.system(size: 8, weight: .bold))
+                                        .foregroundStyle(.white)
+                                )
+                        }
+
+                        if let num = item.lesson.displayLessonNumber {
+                            Text("\(num)")
+                                .font(.title3.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(isCancelled ? palette.onSurfaceVariant : palette.onSurface)
+                        }
+                    }
+
+                    if !events.isEmpty {
+                        HStack(spacing: 3) {
+                            ForEach(events) { ev in
+                                Circle()
+                                    .fill(Color(argbHex: ev.typeColor))
+                                    .frame(width: 8, height: 8)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(minLength: 2)
+
+            // Bottom row: detailsFirst + detailsSecond | error Chip annotation
+            HStack(alignment: .bottom, spacing: 6) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(detailsFirst)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(palette.onSurfaceVariant)
+                        .lineLimit(1)
+
+                    if !detailsSecond.isEmpty {
+                        Text(detailsSecond)
+                            .font(.caption2)
+                            .foregroundStyle(palette.onSurfaceVariant.opacity(0.9))
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if let annotation = item.annotationText {
+                    Text(annotation)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(palette.onError)
+                        .lineLimit(1)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(palette.error, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                } else if item.isManualOverride {
+                    Text("Własna")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(palette.onSecondaryContainer)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(palette.secondaryContainer, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isActive ? accentColor.opacity(0.08) : Color.clear)
+            palette.surfaceContainerHigh,
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(
+                    isCancelled ? palette.error.opacity(0.35) : palette.outlineVariant.opacity(0.35),
+                    lineWidth: 0.75
+                )
         )
     }
 
-    private var barColor: Color {
-        if item.lesson.isCancelled { return .red }
-        if item.lesson.isChange { return .orange }
-        if isActive { return accentColor }
-        if let hex = subjectColorHex { return Color(argbHex: hex) }
-        return accentColor
+    private var detailsFirst: String {
+        var parts: [String] = []
+        if let s = item.lesson.displayStartTime?.formattedHM,
+           let e = item.lesson.displayEndTime?.formattedHM {
+            parts.append("\(s) - \(e)")
+        }
+        if let room = item.lesson.displayClassroom, !room.isEmpty {
+            parts.append(room)
+        }
+        return parts.joined(separator: " • ")
     }
 
-    private var badgeColor: Color {
-        item.lesson.isCancelled ? .red : .orange
+    private var detailsSecond: String {
+        var parts: [String] = []
+        if !item.teacherName.isEmpty { parts.append(item.teacherName) }
+        if !item.teamName.isEmpty { parts.append(item.teamName) }
+        return parts.joined(separator: " • ")
     }
 }

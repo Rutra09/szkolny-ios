@@ -1,10 +1,12 @@
 // szkolny-ios/Sources/SzkolnyApp/Features/Teachers/TeachersView.swift
 
 import SwiftUI
+import UIKit
 import SzkolnyCore
 
 public struct TeachersView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var teachers: [TeacherRecord] = []
     @State private var subjectsMap: [Int64: SubjectRecord] = [:]
@@ -15,30 +17,47 @@ public struct TeachersView: View {
     public init() {}
 
     public var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+
         Group {
             if filteredTeachers.isEmpty {
-                EmptyStateView(
-                    systemImage: "person.2.slash",
-                    title: searchText.isEmpty ? "Brak nauczycieli" : "Brak wyników",
-                    subtitle: searchText.isEmpty
-                        ? "Lista nauczycieli pojawi się po synchronizacji danych szkoły."
-                        : "Nie znaleziono nauczyciela pasującego do zapytania."
-                )
-            } else {
-                List(filteredTeachers) { teacher in
-                    teacherRow(teacher)
+                ScrollView {
+                    EmptyStateView(
+                        systemImage: "person.2.slash",
+                        title: searchText.isEmpty ? "Brak nauczycieli" : "Brak wyników",
+                        subtitle: searchText.isEmpty
+                            ? "Lista nauczycieli pojawi się po synchronizacji danych szkoły."
+                            : "Nie znaleziono nauczyciela pasującego do zapytania."
+                    )
+                    .padding(.top, 48)
                 }
-                .listStyle(.plain)
+                .refreshable {
+                    await appState.syncActiveProfile(features: [.teachers, .subjects])
+                    reloadData()
+                }
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(filteredTeachers) { teacher in
+                            szkolnyTeacherRow(teacher, palette: palette)
+                            Divider()
+                                .overlay(palette.outlineVariant.opacity(0.45))
+                                .padding(.leading, 72)
+                        }
+                    }
+                    .padding(.bottom, 24)
+                }
+                .refreshable {
+                    await appState.syncActiveProfile(features: [.teachers, .subjects])
+                    reloadData()
+                }
             }
         }
+        .background(palette.background)
         .navigationTitle("Nauczyciele")
         .searchable(text: $searchText, prompt: "Szukaj nauczyciela lub przedmiotu...")
         .sheet(item: $composeTarget) { teacher in
             MessageComposeView(initialRecipients: [teacher])
-        }
-        .refreshable {
-            await appState.syncActiveProfile(features: [.teachers, .subjects])
-            reloadData()
         }
         .onAppear {
             reloadData()
@@ -51,21 +70,24 @@ public struct TeachersView: View {
         }
     }
 
-    private func teacherRow(_ teacher: TeacherRecord) -> some View {
+    /// Exact SwiftUI port of `szkolny-android/res/layout/teacher_item.xml`.
+    private func szkolnyTeacherRow(_ teacher: TeacherRecord, palette: SzkolnyPalette) -> some View {
         let roles = teacher.roleDescriptions(subjects: subjectsMap)
         let activeAbsences = activeAbsencesFor(teacher.id)
 
         return HStack(alignment: .center, spacing: 12) {
-            ProfileAvatarView(name: teacher.fullName, size: 42)
+            ProfileAvatarView(name: teacher.fullName, size: 46)
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(teacher.fullName)
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.primary)
+                    .lineLimit(1)
 
                 if !roles.isEmpty {
                     Text(roles.joined(separator: " • "))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.onSurfaceVariant)
                         .lineLimit(2)
                 }
 
@@ -75,39 +97,40 @@ public struct TeachersView: View {
                     let label = fromDate == toDate
                         ? "Nieobecny \(fromDate)"
                         : "Nieobecny \(fromDate)–\(toDate)"
-                    HStack(spacing: 4) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                        Text(label)
-                        if let name = absence.name, !name.isEmpty {
-                            Text("(\(name))")
-                        }
-                    }
-                    .font(.caption2)
-                    .fontWeight(.semibold)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.orange.opacity(0.16), in: Capsule())
-                    .foregroundStyle(.orange)
+                    Text(absence.name.map { "\(label) (\($0))" } ?? label)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(palette.onErrorContainer)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(palette.errorContainer, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
             }
-
-            Spacer(minLength: 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Button {
                 composeTarget = teacher
             } label: {
-                Label("Wyślij wiadomość", systemImage: "envelope")
-                    .labelStyle(.iconOnly)
-                    .padding(8)
-                    .background(
-                        AppTheme.accentColor(for: appState.settings.colorTheme).opacity(0.12),
-                        in: Circle()
-                    )
+                Image(systemName: "envelope")
+                    .font(.body)
+                    .foregroundStyle(palette.onSurfaceVariant)
+                    .frame(width: 34, height: 34)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
             .accessibilityLabel("Wyślij wiadomość do \(teacher.fullName)")
+
+            Button {
+                UIPasteboard.general.string = teacher.fullName
+            } label: {
+                Image(systemName: "doc.on.doc")
+                    .font(.subheadline)
+                    .foregroundStyle(palette.onSurfaceVariant)
+                    .frame(width: 34, height: 34)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Kopiuj imię i nazwisko")
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 
     private var filteredTeachers: [TeacherRecord] {

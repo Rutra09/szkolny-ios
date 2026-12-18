@@ -36,10 +36,9 @@ struct SzkolnyApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootNavigationView()
+            ThemedRootContainer()
                 .environment(appState)
                 .preferredColorScheme(preferredScheme)
-                .tint(AppTheme.accentColor(for: appState.settings.colorTheme))
                 .task {
                     _ = await appState.notificationService.requestAuthorizationIfNeeded()
                 }
@@ -51,5 +50,16 @@ struct SzkolnyApp: App {
                 appState.refreshBadges()
             }
         }
+    }
+}
+
+private struct ThemedRootContainer: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+        RootNavigationView()
+            .tint(palette.primary)
     }
 }

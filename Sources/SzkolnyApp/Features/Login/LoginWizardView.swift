@@ -5,6 +5,7 @@ import SzkolnyCore
 
 public struct LoginWizardView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
 
     public let isModal: Bool
@@ -35,31 +36,35 @@ public struct LoginWizardView: View {
     }
 
     public var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    headerSection
+                    headerSection(palette: palette)
 
-                    Picker("Metoda logowania", selection: $selectedMode) {
-                        Text("Konto Librus").tag(LoginMode.librusEmail)
-                        Text("Synergia").tag(LoginMode.librusSynergia)
-                        Text("JST").tag(LoginMode.librusJst)
-                    }
-                    .pickerStyle(.segmented)
-                    .onChange(of: selectedMode) { _, _ in
-                        errorMessage = nil
-                    }
+                    SzkolnySegmentedToggle(
+                        options: LoginModeOption.allCases,
+                        selection: Binding(
+                            get: { LoginModeOption(mode: selectedMode) },
+                            set: {
+                                selectedMode = $0.mode
+                                errorMessage = nil
+                            }
+                        ),
+                        title: \.title
+                    )
 
-                    credentialsCard
+                    credentialsCard(palette: palette)
 
                     if let errorMessage {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(alignment: .top, spacing: 10) {
                                 Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.red)
+                                    .foregroundStyle(palette.onErrorContainer)
                                 Text(errorMessage)
                                     .font(.subheadline)
-                                    .foregroundStyle(.red)
+                                    .foregroundStyle(palette.onErrorContainer)
                                 Spacer(minLength: 0)
                             }
 
@@ -68,12 +73,12 @@ public struct LoginWizardView: View {
                             } label: {
                                 Label("Pokaż logi diagnostyczne", systemImage: "doc.text.magnifyingglass")
                                     .font(.caption.weight(.semibold))
+                                    .foregroundStyle(palette.onErrorContainer)
                             }
                             .buttonStyle(.bordered)
-                            .tint(.red)
                         }
                         .padding(14)
-                        .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(palette.errorContainer, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
 
                     Button {
@@ -82,26 +87,33 @@ public struct LoginWizardView: View {
                         HStack(spacing: 10) {
                             if isLoggingIn {
                                 ProgressView()
-                                    .tint(.white)
+                                    .tint(palette.onPrimary)
                             }
                             Text(isLoggingIn ? "Logowanie..." : "Zaloguj się")
                                 .font(.headline)
                         }
+                        .foregroundStyle(palette.onPrimary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
+                        .background(
+                            (canSubmit && !isLoggingIn) ? palette.primary : palette.outlineVariant,
+                            in: Capsule()
+                        )
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.plain)
                     .disabled(!canSubmit || isLoggingIn)
 
-                    infoNote
+                    infoNote(palette: palette)
                 }
-                .padding()
+                .padding(16)
                 .frame(maxWidth: 540)
                 .frame(maxWidth: .infinity)
             }
-            .background(AppTheme.pageBackground)
+            .background(palette.background)
             .navigationTitle(isModal ? "Dodaj konto Librus" : "Szkolny.eu")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(palette.surfaceContainerHigh, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 if isModal {
                     ToolbarItem(placement: .cancellationAction) {
@@ -153,88 +165,101 @@ public struct LoginWizardView: View {
         }
     }
 
-    private var headerSection: some View {
+    private func headerSection(palette: SzkolnyPalette) -> some View {
         VStack(spacing: 12) {
-            IconBadgeView(
-                systemImage: "graduationcap.fill",
-                color: AppTheme.accentColor(for: appState.settings.colorTheme),
-                size: 68
-            )
+            SzkolnyCircleIcon(systemImage: "graduationcap.fill", size: 68)
             Text("Logowanie do Librus Synergia")
-                .font(.title2.bold())
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(palette.primary)
                 .multilineTextAlignment(.center)
             Text("Dane logowania są przechowywane wyłącznie lokalnie i bezpiecznie szyfrowane w pęku kluczy urządzenia.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(palette.onSurfaceVariant)
                 .multilineTextAlignment(.center)
         }
         .padding(.top, 8)
     }
 
-    private var credentialsCard: some View {
+    private func credentialsCard(palette: SzkolnyPalette) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             switch selectedMode {
             case .librusEmail:
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Adres e-mail (Portal Librus)")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.primary)
                     TextField("jan.kowalski@example.com", text: $email)
                         .textContentType(.emailAddress)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .padding(12)
-                        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(palette.outline.opacity(0.6), lineWidth: 1)
+                        )
                 }
-                passwordField(title: "Hasło do Portalu Librus")
+                passwordField(title: "Hasło do Portalu Librus", palette: palette)
 
             case .librusSynergia:
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Login Synergia (np. 1234567u)")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.primary)
                     TextField("1234567u", text: $email)
                         .textContentType(.username)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .padding(12)
-                        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(palette.outline.opacity(0.6), lineWidth: 1)
+                        )
                 }
-                passwordField(title: "Hasło do Synergii")
+                passwordField(title: "Hasło do Synergii", palette: palette)
 
             case .librusJst:
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Kod ucznia / JST")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.primary)
                     TextField("Wpisz kod", text: $jstCode)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .padding(12)
-                        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(palette.outline.opacity(0.6), lineWidth: 1)
+                        )
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text("PIN")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.primary)
                     SecureField("PIN", text: $jstPin)
                         .keyboardType(.numberPad)
                         .padding(12)
-                        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(palette.outline.opacity(0.6), lineWidth: 1)
+                        )
                 }
             }
         }
         .padding(16)
-        .higCard()
+        .szkolnyCard(cornerRadius: 24, useHighestContainer: true)
     }
 
-    private func passwordField(title: String) -> some View {
+    private func passwordField(title: String, palette: SzkolnyPalette) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(palette.primary)
             HStack {
                 Group {
                     if showPassword {
@@ -251,23 +276,27 @@ public struct LoginWizardView: View {
                     showPassword.toggle()
                 } label: {
                     Image(systemName: showPassword ? "eye.slash" : "eye")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.onSurfaceVariant)
                 }
                 .buttonStyle(.plain)
             }
             .padding(12)
-            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(palette.outline.opacity(0.6), lineWidth: 1)
+            )
         }
     }
 
-    private var infoNote: some View {
+    private func infoNote(palette: SzkolnyPalette) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label("Wskazówka", systemImage: "info.circle")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(palette.primary)
             Text(modeHelpText)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(palette.onSurfaceVariant)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 4)
@@ -315,6 +344,38 @@ public struct LoginWizardView: View {
         } catch {
             DiagnosticLogStore.shared.error("LoginWizard", "firstLogin failed (\(selectedMode.rawValue)): \(error.localizedDescription)")
             errorMessage = error.localizedDescription
+        }
+    }
+}
+
+private enum LoginModeOption: Int, CaseIterable, Identifiable {
+    case email = 0
+    case synergia = 1
+    case jst = 2
+
+    var id: Int { rawValue }
+
+    init(mode: LoginMode) {
+        switch mode {
+        case .librusEmail: self = .email
+        case .librusSynergia: self = .synergia
+        case .librusJst: self = .jst
+        }
+    }
+
+    var mode: LoginMode {
+        switch self {
+        case .email: return .librusEmail
+        case .synergia: return .librusSynergia
+        case .jst: return .librusJst
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .email: return "Konto Librus"
+        case .synergia: return "Synergia"
+        case .jst: return "JST"
         }
     }
 }

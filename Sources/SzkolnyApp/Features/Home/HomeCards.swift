@@ -3,82 +3,691 @@
 import SwiftUI
 import SzkolnyCore
 
-public struct HomeBentoTile: View {
-    public let title: String
-    public let value: String
-    public let subtitle: String
-    public let systemImage: String
-    public let tint: Color
-    public let badgeCount: Int
-    public let action: () -> Void
+// MARK: - Lucky Number Card (`card_home_lucky_number.xml` + `HomeLuckyNumberCard.kt`)
 
-    public init(
-        title: String,
-        value: String,
-        subtitle: String,
-        systemImage: String,
-        tint: Color,
-        badgeCount: Int = 0,
-        action: @escaping () -> Void
-    ) {
-        self.title = title
-        self.value = value
-        self.subtitle = subtitle
-        self.systemImage = systemImage
-        self.tint = tint
-        self.badgeCount = badgeCount
-        self.action = action
+public struct HomeLuckyNumberCard: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
+
+    public let luckyNumber: LuckyNumberRecord?
+    public let studentNumber: Int
+
+    public init(luckyNumber: LuckyNumberRecord?, studentNumber: Int) {
+        self.luckyNumber = luckyNumber
+        self.studentNumber = studentNumber
     }
 
     public var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .center) {
-                    IconBadgeView(systemImage: systemImage, color: tint, size: 30)
-                    Spacer()
-                    if badgeCount > 0 {
-                        Text("+\(badgeCount)")
-                            .font(.caption2.bold().monospacedDigit())
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(tint, in: Capsule())
-                    } else {
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.tertiary)
-                    }
-                }
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+        let today = SchoolDate.today()
+        let tomorrow = today.addingDays(1)
+        let isYours = luckyNumber != nil && studentNumber > 0 && luckyNumber?.number == studentNumber
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(value)
-                        .font(.system(size: 22, weight: .bold, design: .rounded).monospacedDigit())
-                        .contentTransition(.numericText())
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
+        let titleText: String = {
+            guard let luckyNumber, luckyNumber.number > 0 else {
+                return "Brak informacji o szczęśliwym numerku"
+            }
+            if isYours {
+                if luckyNumber.schoolDate == today { return "Dzisiaj Twój szczęśliwy numerek!" }
+                if luckyNumber.schoolDate == tomorrow { return "Jutro Twój szczęśliwy numerek!" }
+                return "\(luckyNumber.schoolDate.formattedPL) – Twój szczęśliwy numerek!"
+            } else {
+                if luckyNumber.schoolDate == today { return "Dzisiaj \(luckyNumber.number) to szczęśliwy numerek" }
+                if luckyNumber.schoolDate == tomorrow { return "Jutro \(luckyNumber.number) to szczęśliwy numerek" }
+                return "\(luckyNumber.schoolDate.formattedPL) – szczęśliwy numerek: \(luckyNumber.number)"
+            }
+        }()
 
-                    Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
+        let iconName: String = {
+            guard let luckyNumber, luckyNumber.number > 0 else {
+                return "face.dashed"
+            }
+            return isYours ? "sparkles" : "face.smiling"
+        }()
 
-                    Text(subtitle)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+        HStack(spacing: 12) {
+            SzkolnyCircleIcon(systemImage: iconName, size: 40)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(titleText)
+                    .font(.headline)
+                    .foregroundStyle(palette.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if studentNumber > 0 {
+                    Text("Numer w dzienniku to \(studentNumber)")
+                        .font(.subheadline)
+                        .foregroundStyle(palette.onSurfaceVariant)
+                } else {
+                    Text("Brak ustawionego numeru w dzienniku")
+                        .font(.subheadline)
+                        .foregroundStyle(palette.onSurfaceVariant)
                 }
             }
-            .padding(14)
+
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .szkolnyCard()
+    }
+}
+
+// MARK: - Timetable Card (`card_home_timetable.xml` + `HomeTimetableCard.kt`)
+
+public struct HomeTimetableCard: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
+
+    public let todayLessons: [LessonFull]
+    public let nextDayDate: SchoolDate?
+    public let nextDayLessons: [LessonFull]
+    public let onOpenBellSync: () -> Void
+    public let onOpenCountdown: () -> Void
+    public let onOpenTimetable: () -> Void
+
+    public init(
+        todayLessons: [LessonFull],
+        nextDayDate: SchoolDate? = nil,
+        nextDayLessons: [LessonFull] = [],
+        onOpenBellSync: @escaping () -> Void = {},
+        onOpenCountdown: @escaping () -> Void,
+        onOpenTimetable: @escaping () -> Void
+    ) {
+        self.todayLessons = todayLessons
+        self.nextDayDate = nextDayDate
+        self.nextDayLessons = nextDayLessons
+        self.onOpenBellSync = onOpenBellSync
+        self.onOpenCountdown = onOpenCountdown
+        self.onOpenTimetable = onOpenTimetable
+    }
+
+    public var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+
+        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+            let status = appState.timetableManager.liveStatus(
+                todayLessons: todayLessons,
+                bellSyncOffsetSeconds: appState.settings.bellSyncOffsetSeconds,
+                now: context.date
+            )
+            let showingNextDay: Bool = {
+                switch status {
+                case .afterLessons:
+                    return nextDayDate != nil && !nextDayLessons.isEmpty
+                case .noLessonsToday:
+                    return nextDayDate != nil && !nextDayLessons.isEmpty
+                case .activeLesson, .breakBeforeLesson:
+                    return false
+                }
+            }()
+
+            let activeLessons = showingNextDay ? nextDayLessons : todayLessons
+            let nonCancelled = activeLessons.filter { !$0.lesson.isCancelled }
+
+            VStack(alignment: .leading, spacing: 12) {
+                // Header row (`dayInfo` + `lessonInfo`)
+                Button(action: onOpenTimetable) {
+                    HStack(spacing: 12) {
+                        SzkolnyCircleIcon(systemImage: "calendar", size: 40)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(dayInfoTitle(showingNextDay: showingNextDay))
+                                .font(.headline)
+                                .foregroundStyle(palette.primary)
+
+                            Text(lessonInfoSubtitle(lessons: nonCancelled, showingNextDay: showingNextDay, status: status))
+                                .font(.caption)
+                                .foregroundStyle(palette.onSurfaceVariant)
+                        }
+
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if nonCancelled.isEmpty {
+                    Text("Brak zaplanowanych lekcji w najbliższych dniach.")
+                        .font(.subheadline)
+                        .foregroundStyle(palette.onSurfaceVariant)
+                } else {
+                    // Progress bar when lesson is currently ongoing
+                    if case .activeLesson(_, _, let progress) = status, !showingNextDay {
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(palette.surfaceVariant)
+                                    .frame(height: 6)
+                                Capsule()
+                                    .fill(palette.primary)
+                                    .frame(width: max(6, geo.size.width * min(max(progress, 0), 1)), height: 6)
+                            }
+                        }
+                        .frame(height: 6)
+                    }
+
+                    // Two-column current/next lesson + classroom (`lessonBig` / `counter` | `Sala` / `classroom`)
+                    let highlightedLesson = primaryLesson(status: status, showingNextDay: showingNextDay, lessons: nonCancelled)
+                    if let highlighted = highlightedLesson {
+                        Button(action: onOpenTimetable) {
+                            HStack(alignment: .top, spacing: 16) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(lessonBigTitle(lesson: highlighted, status: status, showingNextDay: showingNextDay))
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(palette.primary)
+                                        .fixedSize(horizontal: false, vertical: true)
+
+                                    Text(counterSubtitle(lesson: highlighted, status: status, showingNextDay: showingNextDay))
+                                        .font(.subheadline.monospacedDigit())
+                                        .foregroundStyle(palette.onSurface)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                                if let room = highlighted.lesson.displayClassroom, !room.isEmpty {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Sala")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(palette.primary)
+                                        Text(room)
+                                            .font(.subheadline)
+                                            .foregroundStyle(palette.onSurface)
+                                    }
+                                    .frame(minWidth: 70, alignment: .leading)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    // Upcoming / All lessons compact text block (`nextLessonsTitle` + `nextLessons`)
+                    let isOngoing: Bool = {
+                        if case .activeLesson = status, !showingNextDay { return true }
+                        return false
+                    }()
+                    let listLessons = remainingLessonsList(
+                        allDayLessons: activeLessons,
+                        status: status,
+                        showingNextDay: showingNextDay
+                    )
+
+                    Button(action: onOpenTimetable) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(isOngoing ? "Później:" : "Wszystkie lekcje:")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(palette.primary)
+                                .padding(.top, 2)
+
+                            if listLessons.isEmpty {
+                                Text("Brak kolejnych lekcji tego dnia")
+                                    .font(.subheadline)
+                                    .foregroundStyle(palette.onSurfaceVariant)
+                            } else {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    ForEach(listLessons) { item in
+                                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                            Text(item.lesson.displayStartTime?.formattedHM ?? "     ")
+                                                .font(.subheadline.monospacedDigit())
+                                                .foregroundStyle(palette.onSurfaceVariant)
+                                                .frame(width: 44, alignment: .trailing)
+
+                                            Text(item.subjectName.isEmpty ? "Lekcja" : item.subjectName)
+                                                .font(.subheadline)
+                                                .italic(item.lesson.isChange)
+                                                .strikethrough(item.lesson.isCancelled)
+                                                .foregroundStyle(item.lesson.isCancelled ? palette.onSurfaceVariant : palette.onSurface)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    // Action buttons matching `card_home_timetable.xml` (`bellSync` + `showCounter`)
+                    HStack(spacing: 10) {
+                        Button(action: onOpenBellSync) {
+                            Label("Dzwonki", systemImage: "bell.and.waves.left.and.right")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(palette.onPrimary)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 9)
+                                .background(palette.primary, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+
+                        if !todayLessons.filter({ !$0.lesson.isCancelled }).isEmpty && !showingNextDay {
+                            Button(action: onOpenCountdown) {
+                                Label("Odliczanie", systemImage: "arrow.up.left.and.arrow.down.right")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(palette.onSecondaryContainer)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 9)
+                                    .background(palette.secondaryContainer, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.top, 4)
+                }
+            }
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .higCard(cornerRadius: 16)
+            .szkolnyCard()
+        }
+    }
+
+    private func dayInfoTitle(showingNextDay: Bool) -> String {
+        guard showingNextDay, let nextDayDate else {
+            return "Dzisiaj"
+        }
+        let today = SchoolDate.today()
+        if nextDayDate == today.addingDays(1) {
+            return "Jutro"
+        }
+        return "\(nextDayDate.weekdayNamePL), \(nextDayDate.shortFormattedPL)"
+    }
+
+    private func lessonInfoSubtitle(
+        lessons: [LessonFull],
+        showingNextDay: Bool,
+        status: LiveLessonStatus
+    ) -> String {
+        guard !lessons.isEmpty else { return "Brak lekcji" }
+        let firstStart = lessons.first?.lesson.displayStartTime?.formattedHM ?? "?"
+        let lastEnd = lessons.last?.lesson.displayEndTime?.formattedHM ?? "?"
+        let countLabel = lessonCountPolish(lessons.count)
+        if !showingNextDay {
+            if case .afterLessons = status {
+                return "Lekcje zakończone"
+            }
+            return "\(countLabel) • \(firstStart) do \(lastEnd)"
+        }
+        return "\(countLabel) • \(firstStart) do \(lastEnd)"
+    }
+
+    private func lessonCountPolish(_ count: Int) -> String {
+        if count == 1 { return "1 lekcja" }
+        let mod10 = count % 10
+        let mod100 = count % 100
+        if (2...4).contains(mod10) && !(12...14).contains(mod100) {
+            return "\(count) lekcje"
+        }
+        return "\(count) lekcji"
+    }
+
+    private func primaryLesson(
+        status: LiveLessonStatus,
+        showingNextDay: Bool,
+        lessons: [LessonFull]
+    ) -> LessonFull? {
+        if !showingNextDay {
+            switch status {
+            case .activeLesson(let active, _, _):
+                return active
+            case .breakBeforeLesson(let next, _):
+                return next
+            default:
+                return lessons.first
+            }
+        }
+        return lessons.first
+    }
+
+    private func lessonBigTitle(lesson: LessonFull, status: LiveLessonStatus, showingNextDay: Bool) -> String {
+        let name = lesson.subjectName.isEmpty ? "Lekcja" : lesson.subjectName
+        if !showingNextDay {
+            switch status {
+            case .activeLesson:
+                return "Trwa: \(name)"
+            case .breakBeforeLesson:
+                return "Następna: \(name)"
+            default:
+                return "Pierwsza: \(name)"
+            }
+        }
+        return "Pierwsza: \(name)"
+    }
+
+    private func counterSubtitle(lesson: LessonFull, status: LiveLessonStatus, showingNextDay: Bool) -> String {
+        if !showingNextDay {
+            switch status {
+            case .activeLesson(_, let remaining, _):
+                return "zostało \(TimetableManager.formatCountdown(remaining))"
+            case .breakBeforeLesson(_, let remaining):
+                if remaining >= 3600 {
+                    return lesson.lesson.displayStartTime?.formattedHM ?? ""
+                }
+                return "za \(TimetableManager.formatCountdown(remaining))"
+            default:
+                return lesson.lesson.displayStartTime?.formattedHM ?? ""
+            }
+        }
+        return lesson.lesson.displayStartTime?.formattedHM ?? ""
+    }
+
+    private func remainingLessonsList(
+        allDayLessons: [LessonFull],
+        status: LiveLessonStatus,
+        showingNextDay: Bool
+    ) -> [LessonFull] {
+        if !showingNextDay, case .activeLesson(let active, _, _) = status {
+            if let idx = allDayLessons.firstIndex(where: { $0.id == active.id }) {
+                return Array(allDayLessons.dropFirst(idx + 1))
+            }
+        }
+        return allDayLessons
+    }
+}
+
+// MARK: - Recent Grades Card (`card_home_grades.xml` + `HomeGradesCard.kt`)
+
+public struct HomeGradesCard: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
+
+    public let recentGrades: [GradeFull]
+    public let onOpenGrades: () -> Void
+
+    public init(recentGrades: [GradeFull], onOpenGrades: @escaping () -> Void) {
+        self.recentGrades = recentGrades
+        self.onOpenGrades = onOpenGrades
+    }
+
+    private struct SubjectGroup: Identifiable {
+        let id: Int64
+        let subjectName: String
+        let grades: [GradeFull]
+    }
+
+    private var groupedSubjects: [SubjectGroup] {
+        var order: [Int64] = []
+        var map: [Int64: (name: String, grades: [GradeFull])] = [:]
+        for item in recentGrades {
+            let sid = item.grade.subjectId
+            if map[sid] == nil {
+                order.append(sid)
+                map[sid] = (item.subjectName, [item])
+            } else {
+                map[sid]?.grades.append(item)
+            }
+        }
+        return order.compactMap { sid in
+            guard let entry = map[sid] else { return nil }
+            return SubjectGroup(id: sid, subjectName: entry.name, grades: entry.grades)
+        }
+    }
+
+    public var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+        let config = appState.settings.gradesConfig
+        let groups = groupedSubjects
+
+        Button(action: onOpenGrades) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    SzkolnyCircleIcon(systemImage: "5.square", size: 40)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Ostatnie oceny")
+                            .font(.headline)
+                            .foregroundStyle(palette.primary)
+
+                        if groups.isEmpty {
+                            Text("Brak ocen z ostatnich 7 dni")
+                                .font(.subheadline)
+                                .foregroundStyle(palette.onSurfaceVariant)
+                        }
+                    }
+
+                    Spacer(minLength: 0)
+                }
+
+                if !groups.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(groups.prefix(6)) { group in
+                            HStack(alignment: .center, spacing: 5) {
+                                ForEach(group.grades.prefix(5)) { item in
+                                    let isProposed = item.grade.type == GradeRecord.typeSemester1Proposed
+                                        || item.grade.type == GradeRecord.typeSemester2Proposed
+                                        || item.grade.type == GradeRecord.typeYearProposed
+                                    SzkolnyGradeChip(
+                                        text: item.grade.name,
+                                        colorHex: appState.gradesManager.colorHex(for: item.grade, config: config),
+                                        isProposed: isProposed,
+                                        isImproved: item.grade.isImproved,
+                                        style: .compact
+                                    )
+                                }
+
+                                if group.grades.count > 5 {
+                                    Text("…")
+                                        .font(.subheadline.bold())
+                                        .foregroundStyle(palette.onSurfaceVariant)
+                                }
+
+                                Text(group.subjectName)
+                                    .font(.subheadline)
+                                    .foregroundStyle(palette.onSurface)
+                                    .lineLimit(1)
+
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .szkolnyCard()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 }
 
+// MARK: - Upcoming Events Card (`card_home_events.xml`)
+
+public struct HomeEventsCard: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
+
+    public let upcomingEvents: [EventFull]
+    public let onOpenAgenda: () -> Void
+    public let onOpenHomework: () -> Void
+
+    public init(
+        upcomingEvents: [EventFull],
+        onOpenAgenda: @escaping () -> Void,
+        onOpenHomework: @escaping () -> Void
+    ) {
+        self.upcomingEvents = upcomingEvents
+        self.onOpenAgenda = onOpenAgenda
+        self.onOpenHomework = onOpenHomework
+    }
+
+    public var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+
+        Button(action: onOpenAgenda) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    SzkolnyCircleIcon(systemImage: "calendar.badge.clock", size: 40)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Najbliższe wydarzenia")
+                            .font(.headline)
+                            .foregroundStyle(palette.primary)
+
+                        if upcomingEvents.isEmpty {
+                            Text("Brak nadchodzących wydarzeń")
+                                .font(.subheadline)
+                                .foregroundStyle(palette.onSurfaceVariant)
+                        }
+                    }
+
+                    Spacer(minLength: 0)
+                }
+
+                if !upcomingEvents.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(upcomingEvents.prefix(5)) { item in
+                            HStack(alignment: .top, spacing: 10) {
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .fill(Color(argbHex: item.typeColor))
+                                    .frame(width: 4, height: 32)
+                                    .padding(.top, 2)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(item.event.topic)
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(palette.onSurface)
+                                            .lineLimit(2)
+
+                                        if !item.seen {
+                                            UnreadDotView(size: 8)
+                                        }
+                                    }
+
+                                    Text(eventSubtitle(for: item))
+                                        .font(.caption)
+                                        .foregroundStyle(palette.onSurfaceVariant)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .szkolnyCard()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func eventSubtitle(for item: EventFull) -> String {
+        var parts: [String] = [item.event.schoolDate.shortFormattedPL, item.typeName]
+        if !item.subjectName.isEmpty {
+            parts.append(item.subjectName)
+        }
+        return parts.joined(separator: " • ")
+    }
+}
+
+// MARK: - Notes Card (`card_home_notes.xml`)
+
+public struct HomeNotesCard: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
+
+    public let notes: [NoteRecord]
+    public let onAddNote: () -> Void
+    public let onOpenNotes: () -> Void
+
+    public init(
+        notes: [NoteRecord],
+        onAddNote: @escaping () -> Void = {},
+        onOpenNotes: @escaping () -> Void
+    ) {
+        self.notes = notes
+        self.onAddNote = onAddNote
+        self.onOpenNotes = onOpenNotes
+    }
+
+    public var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+
+        VStack(alignment: .leading, spacing: 12) {
+            Button(action: onOpenNotes) {
+                HStack(spacing: 12) {
+                    SzkolnyCircleIcon(systemImage: "square.and.pencil", size: 40)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Notatki")
+                            .font(.headline)
+                            .foregroundStyle(palette.primary)
+
+                        if notes.isEmpty {
+                            Text("Brak zapisanych notatek")
+                                .font(.subheadline)
+                                .foregroundStyle(palette.onSurfaceVariant)
+                        }
+                    }
+
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if !notes.isEmpty {
+                Button(action: onOpenNotes) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(notes.prefix(3)) { note in
+                            HStack(spacing: 10) {
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .fill(Color(argbHex64: note.color ?? 0xFF0078C7))
+                                    .frame(width: 4, height: 32)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text((note.topic?.isEmpty == false) ? (note.topic ?? "") : "Notatka")
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(palette.onSurface)
+                                            .lineLimit(1)
+                                        if !note.attachments.isEmpty {
+                                            Label("\(note.attachments.count)", systemImage: "paperclip")
+                                                .font(.caption2)
+                                                .foregroundStyle(palette.onSurfaceVariant)
+                                        }
+                                    }
+                                    if !note.body.isEmpty {
+                                        Text(note.body)
+                                            .font(.caption)
+                                            .foregroundStyle(palette.onSurfaceVariant)
+                                            .lineLimit(2)
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            Button(action: onAddNote) {
+                Text("Dodaj notatkę")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(palette.onPrimary)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 9)
+                    .background(palette.primary, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .szkolnyCard()
+    }
+}
+
+// MARK: - Attendance Card (Material 3 Szkolny.eu style)
+
 public struct HomeAttendanceCard: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
+
     public let percentage: Double
     public let totalCounted: Int
     public let buckets: [AttendanceStatBucket]
@@ -99,611 +708,67 @@ public struct HomeAttendanceCard: View {
         self.onOpenAttendance = onOpenAttendance
     }
 
-    private var ringColor: Color {
-        if totalCounted == 0 { return accentColor }
-        if percentage < 50.0 { return .red }
-        if percentage < 75.0 { return .orange }
-        return accentColor
-    }
-
     public var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+        let ringColor: Color = totalCounted == 0 ? palette.primary : (percentage < 50.0 ? palette.error : palette.primary)
+
         Button(action: onOpenAttendance) {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    IconBadgeView(systemImage: "checkmark.circle.fill", color: ringColor, size: 26)
-                    Text("Frekwencja")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    Text("Szczegóły")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(ringColor)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
+                HStack(spacing: 12) {
+                    SzkolnyCircleIcon(systemImage: "calendar.badge.minus", size: 40)
 
-                if totalCounted == 0 {
-                    Text("Brak wpisów frekwencji — dotknij, aby otworzyć statystyki i wykresy.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } else {
-                    HStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Frekwencja")
+                            .font(.headline)
+                            .foregroundStyle(palette.primary)
+
+                        Text(totalCounted > 0
+                             ? String(format: "Obecność w tym okresie: %.1f%%", percentage)
+                             : "Brak wpisów frekwencji")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(palette.onSurfaceVariant)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    if totalCounted > 0 {
                         CircularGaugeView(
                             progress: percentage / 100.0,
                             ringColor: ringColor,
-                            lineWidth: 8,
-                            size: 72,
+                            lineWidth: 6,
+                            size: 46,
                             primaryText: String(format: "%.0f%%", percentage),
-                            secondaryText: "obecności"
+                            secondaryText: ""
                         )
+                    }
+                }
 
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(String(format: "%.1f%% w tym okresie", percentage))
-                                .font(.subheadline.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(.primary)
+                if totalCounted > 0 && !buckets.isEmpty {
+                    SzkolnyAttendanceBar(buckets: buckets, height: 14)
 
-                            Text("Zajęć wliczanych: \(totalCounted)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-
-                            if percentage < 50.0 {
-                                Label("Poniżej progu 50%", systemImage: "exclamationmark.triangle.fill")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.red)
-                            } else if !buckets.isEmpty {
-                                ScrollView(.horizontal, showsIndicators: false) {
-                                    HStack(spacing: 8) {
-                                        ForEach(buckets.prefix(3)) { bucket in
-                                            HStack(spacing: 4) {
-                                                Circle()
-                                                    .fill(Color(argbHex: bucket.colorHex))
-                                                    .frame(width: 7, height: 7)
-                                                Text("\(bucket.shortLabel): \(bucket.count)")
-                                                    .font(.caption2.monospacedDigit())
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                            .padding(.horizontal, 7)
-                                            .padding(.vertical, 3)
-                                            .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Capsule())
-                                        }
-                                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(buckets.prefix(4)) { bucket in
+                                HStack(spacing: 5) {
+                                    SzkolnyAttendanceBadge(
+                                        symbol: bucket.shortLabel,
+                                        colorHex: bucket.colorHex,
+                                        compact: true
+                                    )
+                                    Text(String(format: "%.1f%%", bucket.percentage))
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(palette.onSurfaceVariant)
                                 }
                             }
                         }
-                        Spacer(minLength: 0)
                     }
                 }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .higCard()
+            .szkolnyCard()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-}
-
-public struct HomeLuckyNumberCard: View {
-    public let luckyNumber: LuckyNumberRecord?
-    public let studentNumber: Int
-
-    public init(luckyNumber: LuckyNumberRecord?, studentNumber: Int) {
-        self.luckyNumber = luckyNumber
-        self.studentNumber = studentNumber
-    }
-
-    public var body: some View {
-        CardSectionView(
-            title: "Szczęśliwy numerek",
-            systemImage: "sparkles",
-            accentColor: .orange
-        ) {
-            if let luckyNumber {
-                let isMine = studentNumber > 0 && luckyNumber.number == studentNumber
-                let dateLabel = Self.relativeDateLabel(for: luckyNumber.schoolDate)
-
-                HStack(spacing: 16) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(isMine ? Color.green.gradient : Color.orange.gradient)
-                            .frame(width: 58, height: 58)
-                            .shadow(color: (isMine ? Color.green : Color.orange).opacity(0.25), radius: 6, y: 3)
-                        Text("\(luckyNumber.number)")
-                            .font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(.white)
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(isMine ? "To Twój szczęśliwy numerek!" : "Wylosowany numer: \(luckyNumber.number)")
-                            .font(.headline)
-                            .foregroundStyle(isMine ? .green : .primary)
-
-                        Text("Obowiązuje: \(dateLabel) (\(luckyNumber.schoolDate.formattedPL))")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-
-                        if studentNumber > 0 {
-                            Text("Twój numer w dzienniku: \(studentNumber)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-            } else {
-                Text("Brak aktualnego szczęśliwego numerka dla Twojej szkoły.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private static func relativeDateLabel(for date: SchoolDate) -> String {
-        let today = SchoolDate.today()
-        if date == today { return "dzisiaj" }
-        if date == today.addingDays(1) { return "jutro" }
-        return date.weekdayNamePL.lowercased()
-    }
-}
-
-public struct HomeTimetableCard: View {
-    @Environment(AppState.self) private var appState
-
-    public let todayLessons: [LessonFull]
-    public let nextDayDate: SchoolDate?
-    public let nextDayLessons: [LessonFull]
-    public let onOpenCountdown: () -> Void
-    public let onOpenTimetable: () -> Void
-
-    public init(
-        todayLessons: [LessonFull],
-        nextDayDate: SchoolDate? = nil,
-        nextDayLessons: [LessonFull] = [],
-        onOpenCountdown: @escaping () -> Void,
-        onOpenTimetable: @escaping () -> Void
-    ) {
-        self.todayLessons = todayLessons
-        self.nextDayDate = nextDayDate
-        self.nextDayLessons = nextDayLessons
-        self.onOpenCountdown = onOpenCountdown
-        self.onOpenTimetable = onOpenTimetable
-    }
-
-    public var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0)) { context in
-            let status = appState.timetableManager.liveStatus(
-                todayLessons: todayLessons,
-                bellSyncOffsetSeconds: appState.settings.bellSyncOffsetSeconds,
-                now: context.date
-            )
-            let showingNextDay: Bool = {
-                switch status {
-                case .afterLessons:
-                    return nextDayDate != nil
-                case .noLessonsToday:
-                    return nextDayDate != nil && !nextDayLessons.isEmpty
-                case .activeLesson, .breakBeforeLesson:
-                    return false
-                }
-            }()
-            let headerTitle: String = {
-                if showingNextDay, let nextDayDate {
-                    return "Następny dzień: \(nextDayDate.weekdayNamePL)"
-                }
-                return "Plan lekcji na dziś"
-            }()
-
-            CardSectionView(
-                title: headerTitle,
-                systemImage: "calendar.day.timeline.left",
-                accentColor: .blue,
-                trailingLabel: "Pełny plan",
-                onTapHeader: onOpenTimetable
-            ) {
-                VStack(alignment: .leading, spacing: 12) {
-                    liveStatusBanner(status, showingNextDay: showingNextDay)
-
-                    let previewList = Array((showingNextDay ? nextDayLessons : todayLessons).prefix(5))
-                    if !previewList.isEmpty {
-                        Divider()
-                        Button(action: onOpenTimetable) {
-                            VStack(spacing: 8) {
-                                ForEach(previewList) { item in
-                                    lessonRow(item)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    if !todayLessons.filter({ !$0.lesson.isCancelled }).isEmpty || showingNextDay {
-                        HStack {
-                            if !todayLessons.filter({ !$0.lesson.isCancelled }).isEmpty && !showingNextDay {
-                                Button(action: onOpenCountdown) {
-                                    Label("Odliczanie", systemImage: "timer")
-                                        .font(.subheadline.weight(.medium))
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                            } else if let nextDayDate, showingNextDay {
-                                Text("\(nextDayDate.formattedPL) • \(nextDayLessons.filter { !$0.lesson.isCancelled }.count) lekcji")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button(action: onOpenTimetable) {
-                                Label("Zobacz tydzień", systemImage: "arrow.right")
-                                    .font(.caption.weight(.semibold))
-                            }
-                            .buttonStyle(.borderless)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func liveStatusBanner(_ status: LiveLessonStatus, showingNextDay: Bool) -> some View {
-        switch status {
-        case .activeLesson(let lesson, let remainingSeconds, let progress):
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Trwa lekcja")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.accentColor)
-                        Text(lesson.subjectName.isEmpty ? "Lekcja" : lesson.subjectName)
-                            .font(.headline)
-                        if let room = lesson.lesson.displayClassroom, !room.isEmpty {
-                            Text("Sala \(room)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(TimetableManager.formatCountdown(remainingSeconds))
-                            .font(.title2.bold().monospacedDigit())
-                            .contentTransition(.numericText())
-                            .foregroundStyle(Color.accentColor)
-                        Text("do dzwonka")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                ProgressView(value: max(0, min(1, progress)), total: 1.0)
-                    .tint(Color.accentColor)
-            }
-            .padding(12)
-            .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-        case .breakBeforeLesson(let nextLesson, let remainingSeconds):
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Przerwa")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.orange)
-                    Text("Następna: \(nextLesson.subjectName.isEmpty ? "Lekcja" : nextLesson.subjectName)")
-                        .font(.subheadline.weight(.semibold))
-                    if let room = nextLesson.lesson.displayClassroom, !room.isEmpty {
-                        Text("Sala \(room)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(TimetableManager.formatCountdown(remainingSeconds))
-                        .font(.title3.bold().monospacedDigit())
-                        .contentTransition(.numericText())
-                        .foregroundStyle(.orange)
-                    Text("do lekcji")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(12)
-            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-        case .afterLessons:
-            HStack(spacing: 8) {
-                Image(systemName: "checkmark.seal.fill")
-                    .foregroundStyle(.green)
-                Text(showingNextDay ? "Dzisiejsze lekcje zakończone • podgląd kolejnego dnia" : "Wszystkie dzisiejsze lekcje już się zakończyły.")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-        case .noLessonsToday:
-            HStack(spacing: 8) {
-                Image(systemName: "sun.max.fill")
-                    .foregroundStyle(.orange)
-                Text(showingNextDay ? "Dziś wolne • nadchodzące lekcje:" : "Brak zaplanowanych lekcji na dzisiaj.")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func lessonRow(_ item: LessonFull) -> some View {
-        HStack(spacing: 10) {
-            Text(item.lesson.displayLessonNumber.map(String.init) ?? "•")
-                .font(.caption.bold().monospacedDigit())
-                .foregroundStyle(item.lesson.isCancelled ? .secondary : Color.accentColor)
-                .frame(width: 24)
-                .padding(.vertical, 3)
-                .background(
-                    (item.lesson.isCancelled ? Color.secondary : Color.accentColor).opacity(0.1),
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                )
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.subjectName.isEmpty ? "Lekcja" : item.subjectName)
-                    .font(.subheadline.weight(.medium))
-                    .strikethrough(item.lesson.isCancelled)
-                    .foregroundStyle(item.lesson.isCancelled ? .secondary : .primary)
-                    .lineLimit(1)
-
-                if let note = item.annotationText {
-                    Text(note)
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(item.lesson.isCancelled ? .red : .orange)
-                }
-            }
-
-            Spacer(minLength: 6)
-
-            if let room = item.lesson.displayClassroom, !room.isEmpty {
-                Text("s. \(room)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            if let start = item.lesson.displayStartTime?.formattedHM {
-                Text(start)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
-public struct HomeGradesCard: View {
-    @Environment(AppState.self) private var appState
-
-    public let recentGrades: [GradeFull]
-    public let onOpenGrades: () -> Void
-
-    public init(recentGrades: [GradeFull], onOpenGrades: @escaping () -> Void) {
-        self.recentGrades = recentGrades
-        self.onOpenGrades = onOpenGrades
-    }
-
-    public var body: some View {
-        CardSectionView(
-            title: "Ostatnie i zmienione oceny",
-            systemImage: "graduationcap.fill",
-            accentColor: .indigo,
-            trailingLabel: "Wszystkie",
-            onTapHeader: onOpenGrades
-        ) {
-            if recentGrades.isEmpty {
-                Text("Brak zapisanych ocen.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else {
-                Button(action: onOpenGrades) {
-                    VStack(spacing: 10) {
-                        ForEach(recentGrades.prefix(5)) { item in
-                            let colorHex = appState.gradesManager.colorHex(
-                                for: item.grade,
-                                config: appState.settings.gradesConfig
-                            )
-                            HStack(spacing: 12) {
-                                GradeBadgeView(
-                                    name: item.grade.name,
-                                    colorHex: colorHex,
-                                    isUnseen: !item.seen,
-                                    isImproved: item.grade.isImproved,
-                                    isImprovement: item.grade.isImprovement,
-                                    size: 36
-                                )
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 6) {
-                                        Text(item.subjectName)
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        if item.grade.isImprovement || item.grade.isImproved {
-                                            Text("Zmieniona")
-                                                .font(.caption2.weight(.semibold))
-                                                .padding(.horizontal, 6)
-                                                .padding(.vertical, 1)
-                                                .background(Color.purple.opacity(0.14), in: Capsule())
-                                                .foregroundStyle(.purple)
-                                        }
-                                    }
-                                    Text(item.grade.category ?? item.grade.description ?? "Ocena bieżąca")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                                Spacer()
-                                Text(SchoolDate.formatShortDatePL(item.grade.addedDate))
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-}
-
-public struct HomeEventsCard: View {
-    public let upcomingEvents: [EventFull]
-    public let onOpenAgenda: () -> Void
-    public let onOpenHomework: () -> Void
-
-    public init(
-        upcomingEvents: [EventFull],
-        onOpenAgenda: @escaping () -> Void,
-        onOpenHomework: @escaping () -> Void
-    ) {
-        self.upcomingEvents = upcomingEvents
-        self.onOpenAgenda = onOpenAgenda
-        self.onOpenHomework = onOpenHomework
-    }
-
-    public var body: some View {
-        CardSectionView(
-            title: "Nadchodzące wydarzenia",
-            systemImage: "calendar",
-            accentColor: .red,
-            trailingLabel: "Terminarz",
-            onTapHeader: onOpenAgenda
-        ) {
-            if upcomingEvents.isEmpty {
-                Text("Brak nadchodzących wydarzeń ani zadań domowych.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else {
-                VStack(spacing: 10) {
-                    Button(action: onOpenAgenda) {
-                        VStack(spacing: 10) {
-                            ForEach(upcomingEvents.prefix(5)) { item in
-                                HStack(alignment: .top, spacing: 10) {
-                                    Circle()
-                                        .fill(Color(argbHex: item.typeColor))
-                                        .frame(width: 10, height: 10)
-                                        .padding(.top, 5)
-
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack(spacing: 6) {
-                                            Text(item.typeName)
-                                                .font(.caption.weight(.semibold))
-                                                .foregroundStyle(Color(argbHex: item.typeColor))
-                                            if !item.subjectName.isEmpty {
-                                                Text("• \(item.subjectName)")
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                                    .lineLimit(1)
-                                            }
-                                            if !item.seen {
-                                                UnreadDotView()
-                                            }
-                                        }
-                                        Text(item.event.topic)
-                                            .font(.subheadline)
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(2)
-                                    }
-
-                                    Spacer(minLength: 6)
-
-                                    Text(item.event.schoolDate.shortFormattedPL)
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-
-                    HStack {
-                        Button(action: onOpenHomework) {
-                            Label("Zadania domowe", systemImage: "book.closed")
-                                .font(.caption.weight(.semibold))
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-
-                        Spacer()
-                    }
-                }
-            }
-        }
-    }
-}
-
-public struct HomeNotesCard: View {
-    public let notes: [NoteRecord]
-    public let onOpenNotes: () -> Void
-
-    public init(notes: [NoteRecord], onOpenNotes: @escaping () -> Void) {
-        self.notes = notes
-        self.onOpenNotes = onOpenNotes
-    }
-
-    public var body: some View {
-        CardSectionView(
-            title: "Notatki",
-            systemImage: "note.text",
-            accentColor: .teal,
-            trailingLabel: "Otwórz",
-            onTapHeader: onOpenNotes
-        ) {
-            if notes.isEmpty {
-                Button(action: onOpenNotes) {
-                    Text("Dodaj własną notatkę lub załącznik PDF/zdjęcie.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-            } else {
-                Button(action: onOpenNotes) {
-                    VStack(spacing: 10) {
-                        ForEach(notes.prefix(3)) { note in
-                            HStack(spacing: 10) {
-                                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                    .fill(Color(argbHex64: note.color ?? 0xFF0091EA))
-                                    .frame(width: 4, height: 34)
-
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 6) {
-                                        if let topic = note.topic, !topic.isEmpty {
-                                            Text(topic)
-                                                .font(.subheadline.weight(.semibold))
-                                                .foregroundStyle(.primary)
-                                                .lineLimit(1)
-                                        } else {
-                                            Text("Notatka")
-                                                .font(.subheadline.weight(.semibold))
-                                                .foregroundStyle(.primary)
-                                        }
-                                        if !note.attachments.isEmpty {
-                                            Label("\(note.attachments.count)", systemImage: "paperclip")
-                                                .font(.caption2.weight(.semibold))
-                                                .foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    if !note.body.isEmpty {
-                                        Text(note.body)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(2)
-                                    }
-                                }
-                                Spacer()
-                            }
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
     }
 }

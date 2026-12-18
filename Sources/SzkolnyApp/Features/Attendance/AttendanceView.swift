@@ -6,6 +6,7 @@ import SzkolnyCore
 
 public struct AttendanceView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
 
     private enum SemesterFilter: Int, CaseIterable, Identifiable {
         case first = 1
@@ -16,8 +17,8 @@ public struct AttendanceView: View {
 
         var title: String {
             switch self {
-            case .first: return "Okres 1"
-            case .second: return "Okres 2"
+            case .first: return "Semestr 1"
+            case .second: return "Semestr 2"
             case .fullYear: return "Cały rok"
             }
         }
@@ -28,7 +29,7 @@ public struct AttendanceView: View {
     }
 
     private enum DisplayTab: Int, CaseIterable, Identifiable {
-        case chart = 0
+        case summary = 0
         case subjects = 1
         case list = 2
 
@@ -36,7 +37,7 @@ public struct AttendanceView: View {
 
         var title: String {
             switch self {
-            case .chart: return "Wykres"
+            case .summary: return "Podsumowanie"
             case .subjects: return "Przedmioty"
             case .list: return "Lista"
             }
@@ -44,7 +45,7 @@ public struct AttendanceView: View {
     }
 
     @State private var selectedSemester: SemesterFilter = .fullYear
-    @State private var selectedTab: DisplayTab = .chart
+    @State private var selectedTab: DisplayTab = .summary
     @State private var records: [AttendanceFull] = []
     @State private var selectedAttendance: AttendanceFull?
     @State private var hasInitializedSemester = false
@@ -52,6 +53,7 @@ public struct AttendanceView: View {
     public init() {}
 
     public var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
         let stats = appState.attendanceManager.overallStats(
             records: records,
             semester: selectedSemester.semesterParam
@@ -64,59 +66,75 @@ public struct AttendanceView: View {
             selectedSemester.semesterParam == nil || item.attendance.semester == selectedSemester.semesterParam
         }
 
-        ScrollView {
-            VStack(spacing: 16) {
-                Picker("Okres", selection: $selectedSemester) {
-                    ForEach(SemesterFilter.allCases) { sem in
-                        Text(sem.title).tag(sem)
-                    }
-                }
-                .pickerStyle(.segmented)
+        VStack(spacing: 0) {
+            SzkolnyM3TabBar(
+                tabs: DisplayTab.allCases,
+                selection: $selectedTab,
+                title: \.title
+            )
 
-                overallHeaderCard(stats: stats)
-
-                Picker("Widok", selection: $selectedTab) {
-                    ForEach(DisplayTab.allCases) { tab in
-                        Text(tab.title).tag(tab)
-                    }
-                }
-                .pickerStyle(.segmented)
-
-                if filteredRecords.isEmpty {
-                    EmptyStateView(
-                        systemImage: "checkmark.circle",
-                        title: "Brak wpisów frekwencji",
-                        subtitle: "W wybranym okresie nie zarejestrowano żadnych wpisów frekwencji."
+            ScrollView {
+                VStack(spacing: 14) {
+                    // Exact `MaterialButtonToggleGroup` from `attendance_summary_fragment.xml`
+                    SzkolnySegmentedToggle(
+                        options: SemesterFilter.allCases,
+                        selection: $selectedSemester,
+                        title: \.title
                     )
-                    .padding(.top, 24)
-                } else {
-                    switch selectedTab {
-                    case .chart:
-                        chartSection(buckets: stats.buckets)
-                    case .subjects:
-                        subjectsSection(summaries: subjectSummaries)
-                    case .list:
-                        chronologicalListSection(items: filteredRecords)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 10)
+
+                    if filteredRecords.isEmpty {
+                        EmptyStateView(
+                            systemImage: "calendar.badge.minus",
+                            title: "Brak wpisów frekwencji",
+                            subtitle: "W wybranym okresie nie zarejestrowano żadnych wpisów frekwencji."
+                        )
+                        .padding(.top, 32)
+                    } else {
+                        // Signature Szkolny.eu Attendance Header (AttendanceBar + Circle + symbol chips)
+                        szkolnyStatsHeader(stats: stats, palette: palette)
+                            .padding(.horizontal, 12)
+
+                        Divider()
+                            .overlay(palette.outlineVariant.opacity(0.6))
+
+                        switch selectedTab {
+                        case .summary:
+                            summarySection(buckets: stats.buckets, palette: palette)
+                        case .subjects:
+                            subjectsSection(summaries: subjectSummaries, palette: palette)
+                        case .list:
+                            chronologicalListSection(items: filteredRecords, palette: palette)
+                        }
                     }
                 }
+                .padding(.bottom, 24)
             }
-            .padding(16)
         }
-        .background(AppTheme.pageBackground)
+        .background(palette.background)
         .navigationTitle("Frekwencja")
         .toolbar {
-            if records.contains(where: { !$0.seen }) {
-                ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if records.contains(where: { !$0.seen }) {
                     Button {
                         Task {
                             await appState.markSectionAsRead([.attendance])
                             loadData()
                         }
                     } label: {
-                        Image(systemName: "checkmark.circle.fill")
+                        Image(systemName: "eye")
                     }
                     .accessibilityLabel("Oznacz frekwencję jako przeczytaną")
                 }
+
+                Button {
+                    Task { await appState.syncActiveProfile(features: [.attendance]) }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .disabled(appState.isSyncing)
+                .accessibilityLabel("Synchronizuj frekwencję")
             }
         }
         .refreshable {
@@ -140,141 +158,138 @@ public struct AttendanceView: View {
         }
     }
 
-    private func overallHeaderCard(stats: (percentage: Double, totalCounted: Int, buckets: [AttendanceStatBucket])) -> some View {
+    // MARK: - Szkolny.eu Stats Header (`attendance_summary_fragment.xml`)
+
+    private func szkolnyStatsHeader(
+        stats: (percentage: Double, totalCounted: Int, buckets: [AttendanceStatBucket]),
+        palette: SzkolnyPalette
+    ) -> some View {
         let pct = stats.percentage
-        let ringColor: Color = pct < 50.0
-            ? .red
-            : (pct < 75.0 ? .orange : AppTheme.accentColor(for: appState.settings.colorTheme))
+        let ringColor: Color = pct < 50.0 ? palette.error : palette.primary
 
-        return HStack(spacing: 20) {
-            ZStack {
-                Circle()
-                    .stroke(ringColor.opacity(0.18), lineWidth: 12)
-                Circle()
-                    .trim(from: 0, to: min(max(pct / 100.0, 0), 1))
-                    .stroke(ringColor, style: StrokeStyle(lineWidth: 12, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .animation(.easeOut(duration: 0.4), value: pct)
-                VStack(spacing: 2) {
-                    Text(String(format: "%.1f%%", pct))
-                        .font(.title3.bold().monospacedDigit())
-                    Text("Frekwencja")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .frame(width: 96, height: 96)
+        return HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(String(format: "Obecność w tym okresie: %.1f%%", pct).replacingOccurrences(of: ".", with: ","))
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(palette.primary)
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Podsumowanie")
-                    .font(.headline)
-                Text("Liczba zajęć wliczanych: \(stats.totalCounted)")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                SzkolnyAttendanceBar(buckets: stats.buckets, height: 20)
 
-                if pct < 50.0 && stats.totalCounted > 0 {
-                    Label("Uwaga: poniżej progu 50%", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.red)
-                }
-
-                HStack(spacing: 10) {
-                    ForEach(stats.buckets.prefix(3)) { bucket in
+                // Wrapping compact symbol legend (`previewContainer`)
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 82), spacing: 6, alignment: .leading)],
+                    alignment: .leading,
+                    spacing: 6
+                ) {
+                    ForEach(stats.buckets) { bucket in
                         HStack(spacing: 4) {
-                            Circle()
-                                .fill(Color(argbHex: bucket.colorHex))
-                                .frame(width: 8, height: 8)
-                            Text("\(bucket.shortLabel): \(bucket.count)")
+                            SzkolnyAttendanceBadge(
+                                symbol: bucket.shortLabel,
+                                colorHex: bucket.colorHex,
+                                compact: true
+                            )
+                            Text(String(format: "%.1f%%", bucket.percentage).replacingOccurrences(of: ".", with: ","))
                                 .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(palette.onSurfaceVariant)
                         }
                     }
                 }
             }
-            Spacer()
+
+            CircularGaugeView(
+                progress: pct / 100.0,
+                ringColor: ringColor,
+                lineWidth: 9,
+                size: 76,
+                primaryText: String(format: "%.0f%%", pct),
+                secondaryText: ""
+            )
         }
-        .padding(16)
-        .higCard()
     }
 
-    private func chartSection(buckets: [AttendanceStatBucket]) -> some View {
-        VStack(spacing: 16) {
-            if !buckets.isEmpty {
-                CardSectionView(title: "Rozkład obecności", systemImage: "chart.pie.fill") {
-                    Chart(buckets) { bucket in
-                        SectorMark(
-                            angle: .value("Liczba", bucket.count),
-                            innerRadius: .ratio(0.55),
-                            angularInset: 2
-                        )
-                        .foregroundStyle(Color(argbHex: bucket.colorHex))
-                        .cornerRadius(4)
-                    }
-                    .frame(height: 200)
-                }
+    // MARK: - Summary Charts & Breakdown
 
-                CardSectionView(title: "Liczba wpisów według typu", systemImage: "chart.bar.fill") {
-                    Chart(buckets) { bucket in
-                        BarMark(
-                            x: .value("Typ", bucket.shortLabel),
-                            y: .value("Liczba", bucket.count)
-                        )
-                        .foregroundStyle(Color(argbHex: bucket.colorHex))
-                        .cornerRadius(6)
-                        .annotation(position: .top) {
-                            Text("\(bucket.count)")
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(height: 180)
-                }
+    private func summarySection(buckets: [AttendanceStatBucket], palette: SzkolnyPalette) -> some View {
+        VStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Podział według rodzaju")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.primary)
 
-                CardSectionView(title: "Legenda", systemImage: "list.bullet") {
-                    VStack(spacing: 10) {
-                        ForEach(buckets) { bucket in
-                            HStack {
-                                Circle()
-                                    .fill(Color(argbHex: bucket.colorHex))
-                                    .frame(width: 10, height: 10)
-                                Text(bucket.title)
-                                    .font(.subheadline)
-                                Spacer()
-                                Text("\(bucket.count) (\(String(format: "%.1f%%", bucket.percentage)))")
-                                    .font(.subheadline.monospacedDigit().weight(.medium))
-                                    .foregroundStyle(.secondary)
-                            }
+                Chart(buckets) { bucket in
+                    BarMark(
+                        x: .value("Typ", bucket.shortLabel),
+                        y: .value("Liczba", bucket.count)
+                    )
+                    .foregroundStyle(Color(argbHex: bucket.colorHex))
+                    .cornerRadius(4)
+                    .annotation(position: .top) {
+                        Text("\(bucket.count)")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(palette.onSurfaceVariant)
+                    }
+                }
+                .frame(height: 170)
+            }
+            .padding(16)
+            .szkolnyCard(cornerRadius: 20, useHighestContainer: false)
+
+            VStack(spacing: 0) {
+                ForEach(Array(buckets.enumerated()), id: \.element.id) { index, bucket in
+                    HStack(spacing: 12) {
+                        SzkolnyAttendanceBadge(
+                            symbol: bucket.shortLabel,
+                            colorHex: bucket.colorHex,
+                            compact: false
+                        )
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(bucket.title)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(palette.onSurface)
+                            Text("Liczba lekcji: \(bucket.count)")
+                                .font(.caption)
+                                .foregroundStyle(palette.onSurfaceVariant)
                         }
+                        Spacer()
+                        Text(String(format: "%.1f%%", bucket.percentage).replacingOccurrences(of: ".", with: ","))
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(palette.primary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+
+                    if index < buckets.count - 1 {
+                        Divider()
+                            .overlay(palette.outlineVariant.opacity(0.5))
+                            .padding(.leading, 60)
                     }
                 }
             }
         }
+        .padding(.horizontal, 12)
     }
 
-    private func subjectsSection(summaries: [SubjectAttendanceSummary]) -> some View {
-        LazyVStack(spacing: 10) {
+    // MARK: - Subjects List
+
+    private func subjectsSection(summaries: [SubjectAttendanceSummary], palette: SzkolnyPalette) -> some View {
+        LazyVStack(spacing: 0) {
             ForEach(summaries) { summary in
                 let isLow = summary.isBelowFiftyPercent
-                let accent = isLow ? Color.red : AppTheme.accentColor(for: appState.settings.colorTheme)
+                let barTint = isLow ? palette.error : palette.primary
 
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(summary.subjectName)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(isLow ? .red : .primary)
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(isLow ? palette.error : palette.onSurface)
                         Spacer()
-                        if isLow {
-                            Label("Poniżej 50%", systemImage: "exclamationmark.triangle.fill")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(.red)
-                        }
-                        Text(String(format: "%.1f%%", summary.percentage))
-                            .font(.subheadline.bold().monospacedDigit())
-                            .foregroundStyle(accent)
+                        Text(String(format: "%.1f%%", summary.percentage).replacingOccurrences(of: ".", with: ","))
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(barTint)
                     }
 
                     ProgressView(value: min(max(summary.percentage / 100.0, 0), 1))
-                        .tint(accent)
+                        .tint(barTint)
 
                     HStack(spacing: 12) {
                         Text("ob: \(summary.presentCount)")
@@ -286,96 +301,98 @@ public struct AttendanceView: View {
                         }
                     }
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.onSurfaceVariant)
                 }
-                .padding(14)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color(.secondarySystemGroupedBackground))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(isLow ? Color.red.opacity(0.45) : Color.clear, lineWidth: 1.5)
-                        )
-                )
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+
+                Divider()
+                    .overlay(palette.outlineVariant.opacity(0.5))
             }
         }
     }
 
-    private func chronologicalListSection(items: [AttendanceFull]) -> some View {
+    // MARK: - Chronological List (`attendance_item_attendance.xml`)
+
+    private func chronologicalListSection(items: [AttendanceFull], palette: SzkolnyPalette) -> some View {
         let grouped = Dictionary(grouping: items, by: { $0.attendance.date })
         let sortedDates = grouped.keys.sorted(by: >)
 
-        return LazyVStack(spacing: 14) {
+        return LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(sortedDates, id: \.self) { dateVal in
                 let date = SchoolDate(value: dateVal)
                 let dayItems = (grouped[dateVal] ?? []).sorted {
                     ($0.attendance.lessonNumber ?? 0) < ($1.attendance.lessonNumber ?? 0)
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("\(date.weekdayNamePL), \(date.formattedPL)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 4)
+                Text("\(date.weekdayNamePL), \(date.formattedPL)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.primary)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 12)
+                    .padding(.bottom, 4)
 
-                    VStack(spacing: 0) {
-                        ForEach(Array(dayItems.enumerated()), id: \.element.id) { index, item in
-                            let colorHex = appState.attendanceManager.displayColorHex(
-                                for: item.attendance,
-                                useRegisterColors: appState.settings.useRegisterAttendanceColors
+                ForEach(dayItems) { item in
+                    let colorHex = appState.attendanceManager.displayColorHex(
+                        for: item.attendance,
+                        useRegisterColors: appState.settings.useRegisterAttendanceColors
+                    )
+                    Button {
+                        selectedAttendance = item
+                    } label: {
+                        HStack(alignment: .center, spacing: 12) {
+                            SzkolnyAttendanceBadge(
+                                symbol: item.attendance.typeSymbol.isEmpty ? item.attendance.typeShort : item.attendance.typeSymbol,
+                                colorHex: colorHex,
+                                compact: false
                             )
-                            Button {
-                                selectedAttendance = item
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Text(item.attendance.typeSymbol.isEmpty ? item.attendance.typeShort : item.attendance.typeSymbol)
-                                        .font(.caption.bold())
-                                        .frame(width: 34, height: 34)
-                                        .background(Color(argbHex: colorHex).opacity(0.2), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                        .foregroundStyle(Color(argbHex: colorHex))
 
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack(spacing: 6) {
-                                            Text(item.subjectName)
-                                                .font(.subheadline.weight(.medium))
-                                                .foregroundStyle(.primary)
-                                            if !item.seen {
-                                                UnreadDotView()
-                                            }
-                                        }
-                                        HStack(spacing: 6) {
-                                            Text(item.attendance.typeName)
-                                            if let num = item.attendance.lessonNumber {
-                                                Text("• lekcja \(num)")
-                                            }
-                                            if let t = item.attendance.schoolTime?.formattedHM {
-                                                Text("• \(t)")
-                                            }
-                                        }
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    }
-
-                                    Spacer()
-
-                                    Image(systemName: "chevron.right")
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(item.attendance.typeName)
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.tertiary)
+                                        .foregroundStyle(palette.primary)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 4)
+                                    if !item.seen {
+                                        UnreadDotView(size: 10)
+                                    }
                                 }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 10)
-                            }
-                            .buttonStyle(.plain)
 
-                            if index < dayItems.count - 1 {
-                                Divider().padding(.leading, 60)
+                                Text(item.subjectName)
+                                    .font(.subheadline)
+                                    .foregroundStyle(palette.onSurface)
+                                    .lineLimit(1)
+
+                                Text(attendanceDateTimeLine(item))
+                                    .font(.caption)
+                                    .foregroundStyle(palette.onSurfaceVariant)
+                                    .lineLimit(1)
                             }
                         }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
                     }
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .buttonStyle(.plain)
+
+                    Divider()
+                        .overlay(palette.outlineVariant.opacity(0.45))
+                        .padding(.leading, 60)
                 }
             }
         }
+    }
+
+    private func attendanceDateTimeLine(_ item: AttendanceFull) -> String {
+        var parts = [item.attendance.schoolDate.formattedPL]
+        if let t = item.attendance.schoolTime?.formattedHM {
+            parts.append(t)
+        }
+        if let num = item.attendance.lessonNumber {
+            parts.append("lekcja \(num)")
+        }
+        return parts.joined(separator: " • ")
     }
 
     private func loadData() {

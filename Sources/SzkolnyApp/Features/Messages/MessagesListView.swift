@@ -5,6 +5,7 @@ import SzkolnyCore
 
 public struct MessagesListView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
 
     private enum MessageTab: Int, CaseIterable, Identifiable {
         case received = 0
@@ -30,49 +31,65 @@ public struct MessagesListView: View {
     public init() {}
 
     public var body: some View {
-        VStack(spacing: 0) {
-            Picker("Kategoria", selection: $selectedTab) {
-                ForEach(MessageTab.allCases) { tab in
-                    Text(tab.title).tag(tab)
-                }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal)
-            .padding(.vertical, 8)
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
 
-            Group {
-                if filteredMessages.isEmpty {
-                    EmptyStateView(
-                        systemImage: selectedTab == .starred ? "star" : "envelope.open",
-                        title: emptyTitle,
-                        subtitle: emptySubtitle
-                    )
-                } else {
-                    List {
-                        ForEach(filteredMessages) { item in
-                            HStack(spacing: 10) {
-                                NavigationLink {
-                                    MessageDetailView(message: item)
-                                } label: {
-                                    messageRow(item)
-                                }
+        ZStack(alignment: .bottomTrailing) {
+            VStack(spacing: 0) {
+                SzkolnyM3TabBar(
+                    tabs: MessageTab.allCases,
+                    selection: $selectedTab,
+                    title: \.title
+                )
 
-                                Button {
-                                    toggleStar(for: item)
-                                } label: {
-                                    Image(systemName: item.message.isStarred ? "star.fill" : "star")
-                                        .foregroundStyle(item.message.isStarred ? .yellow : .secondary)
-                                        .imageScale(.medium)
-                                        .padding(.leading, 4)
+                Group {
+                    if filteredMessages.isEmpty {
+                        ScrollView {
+                            EmptyStateView(
+                                systemImage: selectedTab == .starred ? "star" : "envelope.open",
+                                title: emptyTitle,
+                                subtitle: emptySubtitle
+                            )
+                            .padding(.top, 48)
+                        }
+                        .refreshable {
+                            await appState.syncActiveProfile(features: [.messagesInbox, .messagesSent])
+                            reloadMessages()
+                        }
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 0) {
+                                ForEach(filteredMessages) { item in
+                                    NavigationLink {
+                                        MessageDetailView(message: item)
+                                    } label: {
+                                        szkolnyMessageRow(item, palette: palette)
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    Divider()
+                                        .overlay(palette.outlineVariant.opacity(0.45))
+                                        .padding(.leading, 68)
                                 }
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel(item.message.isStarred ? "Usuń z oznaczonych" : "Oznacz gwiazdką")
                             }
+                            .padding(.bottom, 88)
+                        }
+                        .refreshable {
+                            await appState.syncActiveProfile(features: [.messagesInbox, .messagesSent])
+                            reloadMessages()
                         }
                     }
-                    .listStyle(.plain)
                 }
             }
+            .background(palette.background)
+
+            SzkolnyFAB(
+                systemImage: "square.and.pencil",
+                accessibilityLabel: "Nowa wiadomość"
+            ) {
+                showCompose = true
+            }
+            .padding(.trailing, 16)
+            .padding(.bottom, 16)
         }
         .navigationTitle("Wiadomości")
         .searchable(text: $searchText, prompt: "Szukaj wiadomości...")
@@ -85,25 +102,25 @@ public struct MessagesListView: View {
                             reloadMessages()
                         }
                     } label: {
-                        Image(systemName: "checkmark.circle.fill")
+                        Image(systemName: "eye")
                     }
                     .accessibilityLabel("Oznacz wiadomości jako przeczytane")
                 }
 
                 Button {
-                    showCompose = true
+                    Task {
+                        await appState.syncActiveProfile(features: [.messagesInbox, .messagesSent])
+                        reloadMessages()
+                    }
                 } label: {
-                    Image(systemName: "square.and.pencil")
+                    Image(systemName: "arrow.clockwise")
                 }
-                .accessibilityLabel("Nowa wiadomość")
+                .disabled(appState.isSyncing)
+                .accessibilityLabel("Synchronizuj wiadomości")
             }
         }
         .sheet(isPresented: $showCompose) {
             MessageComposeView()
-        }
-        .refreshable {
-            await appState.syncActiveProfile(features: [.messagesInbox, .messagesSent])
-            reloadMessages()
         }
         .onAppear {
             reloadMessages()
@@ -119,66 +136,72 @@ public struct MessagesListView: View {
         }
     }
 
-    @ViewBuilder
-    private func messageRow(_ item: MessageFull) -> some View {
+    /// Exact SwiftUI port of `szkolny-android/res/layout/messages_list_item.xml`.
+    private func szkolnyMessageRow(_ item: MessageFull, palette: SzkolnyPalette) -> some View {
         let isUnread = !item.seen
-        let accent = AppTheme.accentColor(for: appState.settings.colorTheme)
 
-        HStack(alignment: .top, spacing: 10) {
-            VStack {
-                if isUnread {
-                    UnreadDotView()
-                        .padding(.top, 6)
-                } else {
-                    Color.clear.frame(width: 8, height: 8)
-                }
-            }
-            .frame(width: 10)
-
+        return HStack(alignment: .top, spacing: 14) {
             ProfileAvatarView(
                 name: correspondentName(for: item),
-                size: 38
+                size: 40
             )
+            .padding(.top, 2)
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(correspondentLine(for: item))
-                        .font(.subheadline)
-                        .fontWeight(isUnread ? .bold : .medium)
-                        .foregroundStyle(isUnread ? .primary : .secondary)
+                        .font(.body.weight(isUnread ? .bold : .regular))
+                        .foregroundStyle(palette.onSurface)
                         .lineLimit(1)
 
-                    Spacer(minLength: 6)
+                    Spacer(minLength: 4)
 
                     if item.message.hasAttachments {
                         Image(systemName: "paperclip")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(palette.onSurfaceVariant)
                     }
 
                     Text(formattedDate(item.message.addedDate))
-                        .font(.caption2)
-                        .foregroundStyle(isUnread ? accent : .secondary)
+                        .font(.caption.weight(isUnread ? .semibold : .regular).monospacedDigit())
+                        .foregroundStyle(isUnread ? palette.primary : palette.onSurfaceVariant)
                 }
 
-                Text(item.message.subject.isEmpty ? "(Bez tematu)" : item.message.subject)
-                    .font(.body)
-                    .fontWeight(isUnread ? .bold : .regular)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.message.subject.isEmpty ? "(Bez tematu)" : item.message.subject)
+                            .font(.subheadline.weight(isUnread ? .semibold : .regular))
+                            .foregroundStyle(palette.onSurface)
+                            .lineLimit(1)
 
-                if let body = item.message.body, !body.isEmpty {
-                    let preview = TextUtilities.htmlToPlainText(body)
-                    if !preview.isEmpty {
-                        Text(preview)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
+                        if let body = item.message.body, !body.isEmpty {
+                            let preview = TextUtilities.htmlToPlainText(body)
+                            if !preview.isEmpty {
+                                Text(preview)
+                                    .font(.caption)
+                                    .foregroundStyle(palette.onSurfaceVariant)
+                                    .lineLimit(1)
+                            }
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Button {
+                        toggleStar(for: item)
+                    } label: {
+                        Image(systemName: item.message.isStarred ? "star.fill" : "star")
+                            .font(.subheadline)
+                            .foregroundStyle(item.message.isStarred ? Color(argbHex: 0xFFFFB300) : palette.onSurfaceVariant)
+                            .padding(4)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(item.message.isStarred ? "Usuń z oznaczonych" : "Oznacz gwiazdką")
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
     }
 
     private var filteredMessages: [MessageFull] {
@@ -197,9 +220,7 @@ public struct MessagesListView: View {
     }
 
     private var emptyTitle: String {
-        if !searchText.isEmpty {
-            return "Brak wyników"
-        }
+        if !searchText.isEmpty { return "Brak wyników" }
         switch selectedTab {
         case .received: return "Brak odebranych wiadomości"
         case .sent: return "Brak wysłanych wiadomości"
@@ -208,9 +229,7 @@ public struct MessagesListView: View {
     }
 
     private var emptySubtitle: String {
-        if !searchText.isEmpty {
-            return "Spróbuj wpisać inną frazę wyszukiwania."
-        }
+        if !searchText.isEmpty { return "Spróbuj wpisać inną frazę wyszukiwania." }
         switch selectedTab {
         case .received: return "Nowe wiadomości od nauczycieli pojawią się tutaj."
         case .sent: return "Wysłane wiadomości pojawią się w tym miejscu."

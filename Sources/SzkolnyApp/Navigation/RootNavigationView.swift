@@ -6,15 +6,17 @@ import SzkolnyCore
 public struct RootNavigationView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorScheme) private var colorScheme
 
-    @State private var selectedTab: CompactTab = .home
-    @State private var morePath: [DestinationRoute] = []
-    @State private var selectedSidebarRoute: DestinationRoute? = .nav(.home)
+    @State private var activeRoute: DestinationRoute = .nav(.home)
+    @State private var isDrawerOpen: Bool = false
+    @State private var drawerDragOffset: CGFloat = 0
 
     public init() {}
 
     public var body: some View {
         @Bindable var bindableState = appState
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
 
         Group {
             if appState.profiles.isEmpty {
@@ -22,15 +24,15 @@ public struct RootNavigationView: View {
             } else {
                 ZStack(alignment: .bottom) {
                     if horizontalSizeClass == .regular {
-                        regularSplitLayout
+                        regularDrawerSplitLayout(palette: palette)
                     } else {
-                        compactTabLayout
+                        compactDrawerLayout(palette: palette)
                     }
 
                     if appState.isSyncing, let progress = appState.syncProgress {
                         SyncProgressBanner(progress: progress)
                             .padding(.horizontal, 16)
-                            .padding(.bottom, horizontalSizeClass == .compact ? 62 : 16)
+                            .padding(.bottom, horizontalSizeClass == .compact ? 78 : 16)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
@@ -105,157 +107,154 @@ public struct RootNavigationView: View {
             Text(appState.lastErrorMessage ?? "")
         }
         .onChange(of: appState.selectedNavTarget) { _, newTarget in
-            routeToTarget(newTarget)
+            activeRoute = .nav(newTarget)
         }
     }
 
-    private var compactTabLayout: some View {
-        TabView(selection: $selectedTab) {
-            NavigationStack {
-                HomeView()
-            }
-            .tabItem {
-                Label("Start", systemImage: NavTarget.home.systemImage)
-            }
-            .tag(CompactTab.home)
+    // MARK: - Compact iPhone Layout (Szkolny.eu Top Bar + Slide-out Drawer + M3 Bottom Bar)
 
-            NavigationStack {
-                TimetableView()
-            }
-            .tabItem {
-                Label("Plan", systemImage: NavTarget.timetable.systemImage)
-            }
-            .badge(unseenCount(for: .lessonChange))
-            .tag(CompactTab.timetable)
+    private func compactDrawerLayout(palette: SzkolnyPalette) -> some View {
+        let drawerWidth: CGFloat = 310
 
-            NavigationStack {
-                GradesView()
-            }
-            .tabItem {
-                Label("Oceny", systemImage: NavTarget.grades.systemImage)
-            }
-            .badge(unseenCount(for: .grade))
-            .tag(CompactTab.grades)
-
-            NavigationStack {
-                AgendaView()
-            }
-            .tabItem {
-                Label("Terminarz", systemImage: NavTarget.agenda.systemImage)
-            }
-            .badge(unseenCount(for: .event) + unseenCount(for: .homework))
-            .tag(CompactTab.agenda)
-
-            NavigationStack(path: $morePath) {
-                MoreMenuListView(morePath: $morePath)
-                    .navigationDestination(for: DestinationRoute.self) { route in
-                        destinationView(for: route)
-                    }
-            }
-            .tabItem {
-                Label("Więcej", systemImage: "ellipsis.circle.fill")
-            }
-            .badge(moreTabBadgeCount)
-            .tag(CompactTab.more)
-        }
-        .onChange(of: selectedTab) { _, newTab in
-            switch newTab {
-            case .home: appState.selectedNavTarget = .home
-            case .timetable: appState.selectedNavTarget = .timetable
-            case .grades: appState.selectedNavTarget = .grades
-            case .agenda: appState.selectedNavTarget = .agenda
-            case .more: break
-            }
-        }
-    }
-
-    private var regularSplitLayout: some View {
-        NavigationSplitView {
-            List(selection: $selectedSidebarRoute) {
-                Section("Główne") {
-                    sidebarRow(.nav(.home))
-                    sidebarRow(.nav(.timetable), badge: unseenCount(for: .lessonChange))
-                    sidebarRow(.nav(.agenda), badge: unseenCount(for: .event))
-                    sidebarRow(.nav(.grades), badge: unseenCount(for: .grade))
-                    sidebarRow(.nav(.homework), badge: unseenCount(for: .homework))
-                    sidebarRow(.nav(.attendance), badge: unseenCount(for: .attendance))
-                }
-
-                Section("Komunikacja") {
-                    sidebarRow(.nav(.friends))
-                    sidebarRow(.nav(.messages), badge: unseenCount(for: .message))
-                    sidebarRow(.nav(.behaviour), badge: unseenCount(for: .notice))
-                    sidebarRow(.nav(.announcements), badge: unseenCount(for: .announcement))
-                    sidebarRow(.nav(.teachers))
-                    sidebarRow(.nav(.notifications))
-                }
-
-                Section("Narzędzia") {
-                    sidebarRow(.nav(.notes))
-                    sidebarRow(.nav(.gradesCalculator))
-                    sidebarRow(.nav(.search))
-                    sidebarRow(.nav(.profileManager))
-                    sidebarRow(.bellSync)
-                    sidebarRow(.nav(.settings))
-                    sidebarRow(.about)
-                }
-            }
-            .navigationTitle("Szkolny.eu")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if let profile = appState.activeProfile {
-                        Button {
-                            appState.showProfileSwitcher = true
-                        } label: {
-                            HStack(spacing: 6) {
-                                ProfileAvatarView(name: profile.studentNameLong, size: 26)
-                                Text(profile.studentNameShort)
-                                    .font(.subheadline.weight(.medium))
-                                    .lineLimit(1)
+        return ZStack(alignment: .leading) {
+            VStack(spacing: 0) {
+                NavigationStack {
+                    destinationView(for: activeRoute)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbarBackground(palette.surfaceContainerHigh, for: .navigationBar)
+                        .toolbarBackground(.visible, for: .navigationBar)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button {
+                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                                        isDrawerOpen = true
+                                    }
+                                } label: {
+                                    ZStack(alignment: .topTrailing) {
+                                        Image(systemName: "line.3.horizontal")
+                                            .font(.title3.weight(.medium))
+                                            .foregroundStyle(palette.onSurface)
+                                        if totalUnseenCount > 0 {
+                                            UnreadDotView(size: 8)
+                                                .offset(x: 4, y: -3)
+                                        }
+                                    }
+                                    .padding(.vertical, 4)
+                                }
+                                .accessibilityLabel("Otwórz menu nawigacji")
                             }
                         }
-                    }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Task { await appState.syncActiveProfile() }
-                    } label: {
-                        if appState.isSyncing {
-                            ProgressView()
-                        } else {
-                            Image(systemName: "arrow.clockwise")
+                .id(activeRoute)
+
+                SzkolnyBottomBar(
+                    activeRoute: activeRoute,
+                    unseenCounts: appState.unseenCounts,
+                    onSelect: { route in
+                        navigate(to: route)
+                    },
+                    onOpenDrawer: {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                            isDrawerOpen = true
                         }
                     }
-                    .disabled(appState.isSyncing)
-                    .accessibilityLabel("Synchronizuj")
-                }
+                )
             }
-        } detail: {
-            NavigationStack {
-                destinationView(for: selectedSidebarRoute ?? .nav(.home))
+            .background(palette.background)
+
+            // Scrim overlay when drawer is open
+            if isDrawerOpen {
+                Color.black
+                    .opacity(0.45)
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.9)) {
+                            isDrawerOpen = false
+                        }
+                    }
+                    .transition(.opacity)
+                    .zIndex(10)
             }
-        }
-        .onChange(of: selectedSidebarRoute) { _, newRoute in
-            if case let .nav(target) = newRoute {
-                appState.selectedNavTarget = target
+
+            // Authentic Szkolny.eu Slide-out Navigation Drawer
+            if isDrawerOpen {
+                SzkolnyNavigationDrawer(
+                    activeRoute: activeRoute,
+                    onSelect: { route in
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.9)) {
+                            isDrawerOpen = false
+                        }
+                        navigate(to: route)
+                    },
+                    onClose: {
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.9)) {
+                            isDrawerOpen = false
+                        }
+                    }
+                )
+                .frame(width: drawerWidth)
+                .offset(x: min(0, drawerDragOffset))
+                .gesture(
+                    DragGesture(minimumDistance: 12)
+                        .onChanged { value in
+                            if value.translation.width < 0 {
+                                drawerDragOffset = value.translation.width
+                            }
+                        }
+                        .onEnded { value in
+                            if value.translation.width < -70 {
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.9)) {
+                                    isDrawerOpen = false
+                                    drawerDragOffset = 0
+                                }
+                            } else {
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.9)) {
+                                    drawerDragOffset = 0
+                                }
+                            }
+                        }
+                )
+                .transition(.move(edge: .leading))
+                .zIndex(20)
             }
         }
     }
 
-    private func sidebarRow(_ route: DestinationRoute, badge: Int = 0) -> some View {
-        HStack {
-            Label(route.title, systemImage: route.systemImage)
-            Spacer()
-            if badge > 0 {
-                Text("\(badge)")
-                    .font(.caption2.bold().monospacedDigit())
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Color.accentColor, in: Capsule())
+    // MARK: - Regular iPad Layout (Persistent Szkolny.eu Drawer Sidebar)
+
+    private func regularDrawerSplitLayout(palette: SzkolnyPalette) -> some View {
+        HStack(spacing: 0) {
+            SzkolnyNavigationDrawer(
+                activeRoute: activeRoute,
+                onSelect: { route in
+                    navigate(to: route)
+                },
+                onClose: {}
+            )
+            .frame(width: 300)
+
+            Divider()
+                .overlay(palette.outlineVariant)
+
+            NavigationStack {
+                destinationView(for: activeRoute)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbarBackground(palette.surfaceContainerHigh, for: .navigationBar)
+                    .toolbarBackground(.visible, for: .navigationBar)
             }
+            .id(activeRoute)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(palette.background)
         }
-        .tag(route)
+    }
+
+    // MARK: - Routing
+
+    private func navigate(to route: DestinationRoute) {
+        activeRoute = route
+        if case let .nav(target) = route {
+            appState.selectedNavTarget = target
+        }
     }
 
     @ViewBuilder
@@ -288,48 +287,12 @@ public struct RootNavigationView: View {
         }
     }
 
-    private func routeToTarget(_ target: NavTarget) {
-        if horizontalSizeClass == .regular {
-            selectedSidebarRoute = .nav(target)
-            return
-        }
-
-        switch target {
-        case .home:
-            selectedTab = .home
-        case .timetable:
-            selectedTab = .timetable
-        case .grades:
-            selectedTab = .grades
-        case .agenda:
-            selectedTab = .agenda
-        case .search:
-            appState.showSearchSheet = true
-        default:
-            selectedTab = .more
-            morePath = [.nav(target)]
-        }
-    }
-
-    private func unseenCount(for type: MetadataType) -> Int {
-        appState.unseenCounts[type] ?? 0
-    }
-
-    private var moreTabBadgeCount: Int {
-        unseenCount(for: .message)
-            + unseenCount(for: .notice)
-            + unseenCount(for: .announcement)
-            + unseenCount(for: .attendance)
+    private var totalUnseenCount: Int {
+        appState.unseenCounts.values.reduce(0, +)
     }
 }
 
-private enum CompactTab: Hashable {
-    case home
-    case timetable
-    case grades
-    case agenda
-    case more
-}
+// MARK: - Destination Route
 
 private enum DestinationRoute: Hashable {
     case nav(NavTarget)
@@ -338,6 +301,7 @@ private enum DestinationRoute: Hashable {
 
     var title: String {
         switch self {
+        case .nav(.home): return "Strona główna"
         case .nav(let target): return target.title
         case .bellSync: return "Synchronizacja dzwonków"
         case .about: return "O aplikacji"
@@ -346,138 +310,504 @@ private enum DestinationRoute: Hashable {
 
     var systemImage: String {
         switch self {
-        case .nav(let target): return target.systemImage
+        case .nav(.home): return "house"
+        case .nav(.timetable): return "calendar.day.timeline.left"
+        case .nav(.agenda): return "calendar"
+        case .nav(.grades): return "5.square"
+        case .nav(.messages): return "envelope"
+        case .nav(.homework): return "book"
+        case .nav(.behaviour): return "face.smiling"
+        case .nav(.attendance): return "calendar.badge.minus"
+        case .nav(.announcements): return "megaphone"
+        case .nav(.notes): return "note.text"
+        case .nav(.teachers): return "person.text.rectangle"
+        case .nav(.friends): return "person.2"
+        case .nav(.notifications): return "bell"
+        case .nav(.settings): return "gearshape"
+        case .nav(.profileManager): return "person.2.circle"
+        case .nav(.gradesCalculator): return "function"
+        case .nav(.search): return "magnifyingglass"
         case .bellSync: return "bell.and.waves.left.and.right"
         case .about: return "info.circle"
         }
     }
+
+    var activeSystemImage: String {
+        switch self {
+        case .nav(.home): return "house.fill"
+        case .nav(.timetable): return "calendar.day.timeline.left"
+        case .nav(.agenda): return "calendar"
+        case .nav(.grades): return "5.square.fill"
+        case .nav(.messages): return "envelope.fill"
+        case .nav(.homework): return "book.fill"
+        case .nav(.behaviour): return "face.smiling.inverse"
+        case .nav(.attendance): return "calendar.badge.minus"
+        case .nav(.announcements): return "megaphone.fill"
+        case .nav(.notes): return "note.text"
+        case .nav(.teachers): return "person.text.rectangle.fill"
+        case .nav(.friends): return "person.2.fill"
+        case .nav(.notifications): return "bell.fill"
+        case .nav(.settings): return "gearshape.fill"
+        case .nav(.profileManager): return "person.2.circle.fill"
+        case .nav(.gradesCalculator): return "function"
+        case .nav(.search): return "magnifyingglass"
+        case .bellSync: return "bell.and.waves.left.and.right"
+        case .about: return "info.circle.fill"
+        }
+    }
 }
 
-private struct MoreMenuListView: View {
+// MARK: - Material 3 Bottom Navigation Bar (Szkolny.eu quick navigation)
+
+private struct SzkolnyBottomBar: View {
     @Environment(AppState.self) private var appState
-    @Binding var morePath: [DestinationRoute]
-    @State private var markAllTrigger = 0
+    @Environment(\.colorScheme) private var colorScheme
+
+    let activeRoute: DestinationRoute
+    let unseenCounts: [MetadataType: Int]
+    let onSelect: (DestinationRoute) -> Void
+    let onOpenDrawer: () -> Void
+
+    private struct BottomItem: Identifiable {
+        let id: String
+        let route: DestinationRoute
+        let label: String
+        let icon: String
+        let activeIcon: String
+        let badge: Int
+    }
 
     var body: some View {
-        let totalUnseen = appState.unseenCounts.values.reduce(0, +)
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+        let items: [BottomItem] = [
+            BottomItem(
+                id: "home",
+                route: .nav(.home),
+                label: "Start",
+                icon: "house",
+                activeIcon: "house.fill",
+                badge: 0
+            ),
+            BottomItem(
+                id: "timetable",
+                route: .nav(.timetable),
+                label: "Plan",
+                icon: "calendar.day.timeline.left",
+                activeIcon: "calendar.day.timeline.left",
+                badge: unseenCounts[.lessonChange] ?? 0
+            ),
+            BottomItem(
+                id: "grades",
+                route: .nav(.grades),
+                label: "Oceny",
+                icon: "5.square",
+                activeIcon: "5.square.fill",
+                badge: unseenCounts[.grade] ?? 0
+            ),
+            BottomItem(
+                id: "agenda",
+                route: .nav(.agenda),
+                label: "Terminarz",
+                icon: "calendar",
+                activeIcon: "calendar",
+                badge: (unseenCounts[.event] ?? 0) + (unseenCounts[.homework] ?? 0)
+            ),
+            BottomItem(
+                id: "messages",
+                route: .nav(.messages),
+                label: "Poczta",
+                icon: "envelope",
+                activeIcon: "envelope.fill",
+                badge: unseenCounts[.message] ?? 0
+            )
+        ]
 
-        List {
-            if let profile = appState.activeProfile {
-                Section {
+        VStack(spacing: 0) {
+            Divider()
+                .overlay(palette.outlineVariant.opacity(0.5))
+
+            HStack(spacing: 0) {
+                ForEach(items) { item in
+                    let isSelected = activeRoute == item.route
                     Button {
-                        appState.showProfileSwitcher = true
+                        onSelect(item.route)
                     } label: {
-                        HStack(spacing: 12) {
-                            ProfileAvatarView(name: profile.studentNameLong, size: 44)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(profile.studentNameLong)
-                                    .font(.headline)
-                                    .foregroundStyle(.primary)
-                                Text(profile.studentClassName.map { "Klasa \($0)" } ?? "Aktywny profil")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text("Zmień")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(Color.accentColor)
-                        }
-                    }
+                        VStack(spacing: 4) {
+                            ZStack(alignment: .topTrailing) {
+                                Capsule()
+                                    .fill(isSelected ? palette.secondaryContainer : Color.clear)
+                                    .frame(width: 56, height: 30)
+                                    .overlay(
+                                        Image(systemName: isSelected ? item.activeIcon : item.icon)
+                                            .font(.system(size: 17, weight: isSelected ? .semibold : .regular))
+                                            .foregroundStyle(isSelected ? palette.onSecondaryContainer : palette.onSurfaceVariant)
+                                    )
 
-                    if totalUnseen > 0 {
-                        Button {
-                            Task {
-                                await appState.markEverythingAsRead()
-                                markAllTrigger += 1
+                                if item.badge > 0 {
+                                    Text(item.badge > 99 ? "99+" : "\(item.badge)")
+                                        .font(.system(size: 9.5, weight: .bold).monospacedDigit())
+                                        .foregroundStyle(palette.onError)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(palette.error, in: Capsule())
+                                        .offset(x: 4, y: -4)
+                                }
                             }
-                        } label: {
-                            HStack(spacing: 12) {
-                                IconBadgeView(systemImage: "checkmark.circle.fill", color: .green, size: 30)
-                                Text("Oznacz wszystko jako przeczytane")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                Spacer()
-                                Text("\(totalUnseen)")
-                                    .font(.caption2.bold().monospacedDigit())
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .background(Color.green, in: Capsule())
-                            }
+
+                            Text(item.label)
+                                .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                                .foregroundStyle(isSelected ? palette.onSurface : palette.onSurfaceVariant)
+                                .lineLimit(1)
                         }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 8)
+                        .padding(.bottom, 6)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
             }
+            .background(palette.surfaceContainer.ignoresSafeArea(edges: .bottom))
+        }
+    }
+}
 
-            Section("Nauka") {
-                navLink(.nav(.homework), color: .brown, badge: appState.unseenCounts[.homework] ?? 0)
-                navLink(.nav(.attendance), color: .green, badge: appState.unseenCounts[.attendance] ?? 0)
-                navLink(.nav(.gradesCalculator), color: .indigo)
-                navLink(.nav(.notes), color: .teal)
-            }
+// MARK: - Szkolny.eu Slide-Out Navigation Drawer (`material_drawer_header.xml` + `NavTarget.kt`)
 
-            Section("Komunikacja i znajomi") {
-                navLink(.nav(.friends), color: .purple)
-                navLink(.nav(.messages), color: .blue, badge: appState.unseenCounts[.message] ?? 0)
-                navLink(.nav(.behaviour), color: .orange, badge: appState.unseenCounts[.notice] ?? 0)
-                navLink(.nav(.announcements), color: .pink, badge: appState.unseenCounts[.announcement] ?? 0)
-                navLink(.nav(.teachers), color: .cyan)
-                navLink(.nav(.notifications), color: .red)
-            }
+private struct SzkolnyNavigationDrawer: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
 
-            Section("Narzędzia i ustawienia") {
-                navLink(.nav(.search), color: .gray)
-                navLink(.nav(.profileManager), color: .blue)
-                navLink(.bellSync, color: .orange)
-                navLink(.nav(.settings), color: Color(uiColor: .systemGray))
-                navLink(.about, color: .teal)
+    let activeRoute: DestinationRoute
+    let onSelect: (DestinationRoute) -> Void
+    let onClose: () -> Void
+
+    @State private var showProfileMenu: Bool = false
+
+    var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+
+        VStack(spacing: 0) {
+            accountHeader(palette: palette)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    if showProfileMenu {
+                        profileActionsSection(palette: palette)
+                    } else {
+                        mainMenuSection(palette: palette)
+                    }
+                }
+                .padding(.vertical, 8)
             }
         }
-        .listStyle(.insetGrouped)
-        .sensoryFeedback(.success, trigger: markAllTrigger)
-        .navigationTitle("Więcej")
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    appState.showSearchSheet = true
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                }
-                .accessibilityLabel("Szukaj")
+        .background(palette.surfaceContainerLow)
+        .shadow(color: .black.opacity(0.28), radius: 16, x: 4, y: 0)
+    }
 
-                Button {
-                    Task { await appState.syncActiveProfile() }
-                } label: {
-                    if appState.isSyncing {
-                        ProgressView()
-                    } else {
-                        Image(systemName: "arrow.clockwise")
+    private func accountHeader(palette: SzkolnyPalette) -> some View {
+        let active = appState.activeProfile
+        let otherProfiles = appState.profiles.filter { $0.id != active?.id }.prefix(3)
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top) {
+                if let active {
+                    ProfileAvatarView(name: active.studentNameLong, size: 58)
+                        .overlay(
+                            Circle()
+                                .stroke(Color.white.opacity(0.85), lineWidth: 2)
+                        )
+                }
+
+                Spacer()
+
+                HStack(spacing: 10) {
+                    ForEach(Array(otherProfiles)) { profile in
+                        Button {
+                            appState.selectProfile(profile)
+                            showProfileMenu = false
+                        } label: {
+                            ProfileAvatarView(name: profile.studentNameLong, size: 36)
+                                .overlay(
+                                    Circle()
+                                        .stroke(Color.white.opacity(0.65), lineWidth: 1.5)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Przełącz na \(profile.studentNameLong)")
                     }
                 }
-                .disabled(appState.isSyncing)
-                .accessibilityLabel("Synchronizuj")
             }
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    showProfileMenu.toggle()
+                }
+            } label: {
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(active?.studentNameLong ?? "Szkolny.eu")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+
+                        Text(profileSubtitle(for: active))
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.85))
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Image(systemName: showProfileMenu ? "chevron.up" : "chevron.down")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.9))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            ZStack {
+                LinearGradient(
+                    colors: [palette.drawerHeaderStart, palette.drawerHeaderEnd],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                GeometryReader { geo in
+                    Circle()
+                        .fill(Color.white.opacity(0.08))
+                        .frame(width: 170, height: 170)
+                        .position(x: geo.size.width - 20, y: 15)
+                    Circle()
+                        .fill(Color.white.opacity(0.06))
+                        .frame(width: 120, height: 120)
+                        .position(x: 15, y: geo.size.height)
+                }
+            }
+            .clipped()
+            .ignoresSafeArea(edges: .top)
         }
     }
 
-    private func navLink(_ route: DestinationRoute, color: Color, badge: Int = 0) -> some View {
-        NavigationLink(value: route) {
-            HStack(spacing: 12) {
-                IconBadgeView(systemImage: route.systemImage, color: color, size: 30)
+    private func profileSubtitle(for profile: ProfileRecord?) -> String {
+        guard let profile else { return "Librus Synergia" }
+        var parts: [String] = []
+        if let cls = profile.studentClassName, !cls.isEmpty {
+            parts.append("Klasa \(cls)")
+        }
+        if profile.studentNumber > 0 {
+            parts.append("nr \(profile.studentNumber)")
+        }
+        parts.append(profile.isParent ? "Rodzic" : "Uczeń")
+        return parts.joined(separator: " • ")
+    }
+
+    @ViewBuilder
+    private func profileActionsSection(palette: SzkolnyPalette) -> some View {
+        ForEach(appState.profiles) { profile in
+            let isSelected = profile.id == appState.activeProfile?.id
+            Button {
+                appState.selectProfile(profile)
+                showProfileMenu = false
+                onClose()
+            } label: {
+                HStack(spacing: 12) {
+                    ProfileAvatarView(name: profile.studentNameLong, size: 34)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(profile.studentNameLong)
+                            .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                            .foregroundStyle(isSelected ? palette.onSecondaryContainer : palette.onSurface)
+                            .lineLimit(1)
+                        Text(profileSubtitle(for: profile))
+                            .font(.caption2)
+                            .foregroundStyle(palette.onSurfaceVariant)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    if isSelected {
+                        Image(systemName: "checkmark")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(palette.primary)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(
+                    isSelected ? palette.secondaryContainer : Color.clear,
+                    in: Capsule()
+                )
+                .padding(.horizontal, 12)
+            }
+            .buttonStyle(.plain)
+        }
+
+        Divider()
+            .overlay(palette.outlineVariant.opacity(0.6))
+            .padding(.vertical, 6)
+
+        drawerActionRow(
+            title: "Dodaj nowe konto",
+            systemImage: "plus",
+            palette: palette
+        ) {
+            showProfileMenu = false
+            onClose()
+            appState.showLoginSheet = true
+        }
+
+        drawerActionRow(
+            title: "Zarządzaj profilami",
+            systemImage: "person.2",
+            palette: palette
+        ) {
+            showProfileMenu = false
+            onSelect(.nav(.profileManager))
+        }
+
+        drawerActionRow(
+            title: "Oznacz wszystko jako przeczytane",
+            systemImage: "eye",
+            badge: appState.unseenCounts.values.reduce(0, +),
+            palette: palette
+        ) {
+            showProfileMenu = false
+            onClose()
+            Task { await appState.markEverythingAsRead() }
+        }
+
+        drawerActionRow(
+            title: "Synchronizuj wszystko",
+            systemImage: "arrow.triangle.2.circlepath",
+            palette: palette
+        ) {
+            showProfileMenu = false
+            onClose()
+            Task { await appState.syncAllProfiles() }
+        }
+    }
+
+    @ViewBuilder
+    private func mainMenuSection(palette: SzkolnyPalette) -> some View {
+        // Primary Szkolny.eu drawer items (`NavTarget.kt` order)
+        drawerNavItem(.nav(.home), palette: palette)
+        drawerNavItem(.nav(.timetable), badge: unseen(.lessonChange), palette: palette)
+        drawerNavItem(.nav(.agenda), badge: unseen(.event), palette: palette)
+        drawerNavItem(.nav(.grades), badge: unseen(.grade), palette: palette)
+        drawerNavItem(.nav(.messages), badge: unseen(.message), palette: palette)
+        drawerNavItem(.nav(.homework), badge: unseen(.homework), palette: palette)
+        drawerNavItem(.nav(.behaviour), badge: unseen(.notice), palette: palette)
+        drawerNavItem(.nav(.attendance), badge: unseen(.attendance), palette: palette)
+        drawerNavItem(.nav(.announcements), badge: unseen(.announcement), palette: palette)
+
+        Divider()
+            .overlay(palette.outlineVariant.opacity(0.6))
+            .padding(.vertical, 6)
+            .padding(.horizontal, 16)
+
+        // DRAWER_MORE section
+        drawerNavItem(.nav(.notes), palette: palette)
+        drawerNavItem(.nav(.teachers), palette: palette)
+        drawerNavItem(.nav(.friends), palette: palette)
+        drawerNavItem(.nav(.gradesCalculator), palette: palette)
+        drawerNavItem(.nav(.search), palette: palette)
+
+        Divider()
+            .overlay(palette.outlineVariant.opacity(0.6))
+            .padding(.vertical, 6)
+            .padding(.horizontal, 16)
+
+        // DRAWER_BOTTOM section
+        drawerNavItem(.nav(.notifications), palette: palette)
+        drawerNavItem(.bellSync, palette: palette)
+        drawerNavItem(.nav(.settings), palette: palette)
+        drawerNavItem(.about, palette: palette)
+    }
+
+    private func drawerNavItem(_ route: DestinationRoute, badge: Int = 0, palette: SzkolnyPalette) -> some View {
+        let isSelected = activeRoute == route
+        return Button {
+            onSelect(route)
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: isSelected ? route.activeSystemImage : route.systemImage)
+                    .font(.system(size: 18, weight: isSelected ? .semibold : .regular))
+                    .frame(width: 24)
+                    .foregroundStyle(isSelected ? palette.onSecondaryContainer : palette.onSurfaceVariant)
+
                 Text(route.title)
+                    .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? palette.onSecondaryContainer : palette.onSurface)
+                    .lineLimit(1)
+
                 Spacer()
+
+                if badge > 0 {
+                    Text(badge > 99 ? "99+" : "\(badge)")
+                        .font(.caption2.bold().monospacedDigit())
+                        .foregroundStyle(palette.onError)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(palette.error, in: Capsule())
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .background(
+                isSelected ? palette.secondaryContainer : Color.clear,
+                in: Capsule()
+            )
+            .padding(.horizontal, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func drawerActionRow(
+        title: String,
+        systemImage: String,
+        badge: Int = 0,
+        palette: SzkolnyPalette,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 17))
+                    .frame(width: 24)
+                    .foregroundStyle(palette.onSurfaceVariant)
+
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(palette.onSurface)
+                    .lineLimit(1)
+
+                Spacer()
+
                 if badge > 0 {
                     Text("\(badge)")
                         .font(.caption2.bold().monospacedDigit())
-                        .foregroundStyle(.white)
+                        .foregroundStyle(palette.onError)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(Color.accentColor, in: Capsule())
+                        .background(palette.error, in: Capsule())
                 }
             }
+            .padding(.horizontal, 28)
+            .padding(.vertical, 11)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+    }
+
+    private func unseen(_ type: MetadataType) -> Int {
+        appState.unseenCounts[type] ?? 0
     }
 }
+
+// MARK: - Profile Switcher Sheet (fallback when triggered from Settings/etc.)
 
 private struct ProfileSwitcherSheet: View {
     @Environment(AppState.self) private var appState

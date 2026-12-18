@@ -5,6 +5,7 @@ import SzkolnyCore
 
 public struct HomeworkView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
 
     private enum HomeworkFilter: Int, CaseIterable, Identifiable {
         case todo = 0
@@ -12,14 +13,6 @@ public struct HomeworkView: View {
         case done = 2
 
         var id: Int { rawValue }
-
-        var title: String {
-            switch self {
-            case .todo: return "Do zrobienia"
-            case .overdue: return "Zaległe"
-            case .done: return "Wykonane"
-            }
-        }
     }
 
     @State private var selectedFilter: HomeworkFilter = .todo
@@ -29,6 +22,7 @@ public struct HomeworkView: View {
     public init() {}
 
     public var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
         let today = SchoolDate.today()
         let todoList = homeworkEvents.filter { !$0.event.isDone && $0.event.schoolDate >= today }
         let overdueList = homeworkEvents.filter { !$0.event.isDone && $0.event.schoolDate < today }
@@ -43,109 +37,122 @@ public struct HomeworkView: View {
         }()
 
         VStack(spacing: 0) {
-            Picker("Filtr", selection: $selectedFilter) {
-                Text("Do zrobienia (\(todoList.count))").tag(HomeworkFilter.todo)
-                Text("Zaległe (\(overdueList.count))").tag(HomeworkFilter.overdue)
-                Text("Wykonane (\(doneList.count))").tag(HomeworkFilter.done)
+            SzkolnyM3TabBar(
+                tabs: HomeworkFilter.allCases,
+                selection: $selectedFilter
+            ) { filter in
+                switch filter {
+                case .todo: return "Aktualne (\(todoList.count))"
+                case .overdue: return "Zaległe (\(overdueList.count))"
+                case .done: return "Wykonane (\(doneList.count))"
+                }
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(Color(.secondarySystemGroupedBackground))
 
             if displayed.isEmpty {
                 ScrollView {
                     EmptyStateView(
-                        systemImage: selectedFilter == .done ? "checkmark.circle" : "book.closed",
+                        systemImage: selectedFilter == .done ? "checkmark.circle" : "book",
                         title: emptyTitle,
                         subtitle: emptySubtitle
                     )
                     .padding(.top, 48)
-                    .frame(maxWidth: .infinity)
                 }
-                .background(Color(.systemGroupedBackground))
                 .refreshable {
                     await appState.syncActiveProfile(features: [.homework])
                 }
             } else {
-                List {
-                    ForEach(displayed) { item in
-                        HStack(alignment: .top, spacing: 12) {
-                            Button {
-                                toggleDone(item)
-                            } label: {
-                                Image(systemName: item.event.isDone ? "checkmark.circle.fill" : "circle")
-                                    .font(.title3)
-                                    .foregroundStyle(
-                                        item.event.isDone
-                                            ? AppTheme.accentColor(for: appState.settings.colorTheme)
-                                            : .secondary
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.top, 2)
-
-                            Button {
-                                selectedHomework = item
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(spacing: 6) {
-                                        Text(item.subjectName.isEmpty ? "Zadanie domowe" : item.subjectName)
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(.primary)
-                                        if !item.seen {
-                                            UnreadDotView()
-                                        }
-                                        Spacer()
-                                        Text(item.event.schoolDate.formattedPL)
-                                            .font(.caption.monospacedDigit())
-                                            .foregroundStyle(selectedFilter == .overdue ? .red : .secondary)
-                                    }
-
-                                    Text(item.event.topic)
-                                        .font(.body)
-                                        .strikethrough(item.event.isDone)
-                                        .foregroundStyle(item.event.isDone ? .secondary : .primary)
-                                        .lineLimit(3)
-
-                                    HStack(spacing: 10) {
-                                        if !item.teacherName.isEmpty {
-                                            Label(item.teacherName, systemImage: "person")
-                                        }
-                                        let count = item.event.attachments.count
-                                        if count > 0 {
-                                            Label("\(count)", systemImage: "paperclip")
-                                        }
-                                    }
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(displayed) { item in
+                            HStack(alignment: .top, spacing: 12) {
+                                Button {
+                                    toggleDone(item)
+                                } label: {
+                                    Image(systemName: item.event.isDone ? "checkmark.square.fill" : "square")
+                                        .font(.title3)
+                                        .foregroundStyle(item.event.isDone ? palette.primary : palette.onSurfaceVariant)
                                 }
+                                .buttonStyle(.plain)
+                                .padding(.top, 2)
+
+                                Button {
+                                    selectedHomework = item
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        HStack(spacing: 6) {
+                                            Text(item.subjectName.isEmpty ? "Zadanie domowe" : item.subjectName)
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(palette.primary)
+                                            if !item.seen {
+                                                UnreadDotView(size: 9)
+                                            }
+                                            Spacer()
+                                            Text(item.event.schoolDate.formattedPL)
+                                                .font(.caption.monospacedDigit())
+                                                .foregroundStyle(selectedFilter == .overdue ? palette.error : palette.onSurfaceVariant)
+                                        }
+
+                                        Text(item.event.topic)
+                                            .font(.body)
+                                            .strikethrough(item.event.isDone)
+                                            .foregroundStyle(item.event.isDone ? palette.onSurfaceVariant : palette.onSurface)
+                                            .lineLimit(3)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                                        HStack(spacing: 10) {
+                                            if !item.teacherName.isEmpty {
+                                                Text(item.teacherName)
+                                            }
+                                            let count = item.event.attachments.count
+                                            if count > 0 {
+                                                Label("\(count)", systemImage: "paperclip")
+                                            }
+                                        }
+                                        .font(.caption)
+                                        .foregroundStyle(palette.onSurfaceVariant)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+
+                            Divider()
+                                .overlay(palette.outlineVariant.opacity(0.45))
+                                .padding(.leading, 48)
                         }
-                        .padding(.vertical, 4)
                     }
+                    .padding(.bottom, 24)
                 }
-                .listStyle(.insetGrouped)
                 .refreshable {
                     await appState.syncActiveProfile(features: [.homework])
                 }
             }
         }
+        .background(palette.background)
         .navigationTitle("Zadania domowe")
         .toolbar {
-            if homeworkEvents.contains(where: { !$0.seen }) {
-                ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if homeworkEvents.contains(where: { !$0.seen }) {
                     Button {
                         Task {
                             await appState.markSectionAsRead([.homework])
                             loadData()
                         }
                     } label: {
-                        Image(systemName: "checkmark.circle.fill")
+                        Image(systemName: "eye")
                     }
                     .accessibilityLabel("Oznacz zadania jako przeczytane")
                 }
+
+                Button {
+                    Task { await appState.syncActiveProfile(features: [.homework]) }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .disabled(appState.isSyncing)
+                .accessibilityLabel("Synchronizuj zadania")
             }
         }
         .sheet(item: $selectedHomework) { item in
@@ -173,7 +180,7 @@ public struct HomeworkView: View {
     private var emptySubtitle: String {
         switch selectedFilter {
         case .todo: return "Wszystkie nadchodzące zadania domowe zostały ukończone."
-        case .overdue: return "Świetnie! Nie masz żadnych zaległych zadań domowych."
+        case .overdue: return "Nie masz żadnych zaległych zadań domowych."
         case .done: return "Ukończone zadania domowe pojawią się w tej zakładce."
         }
     }

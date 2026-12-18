@@ -5,6 +5,7 @@ import SzkolnyCore
 
 public struct BehaviourView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
 
     private enum NoticeFilter: Int, CaseIterable, Identifiable {
         case all = -1
@@ -31,79 +32,87 @@ public struct BehaviourView: View {
     public init() {}
 
     public var body: some View {
-        VStack(spacing: 0) {
-            Picker("Filtr uwag", selection: $selectedFilter) {
-                ForEach(NoticeFilter.allCases) { filter in
-                    Text(filter.title).tag(filter)
-                }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal)
-            .padding(.vertical, 8)
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
 
-            Group {
-                if filteredNotices.isEmpty && notices.isEmpty {
+        VStack(spacing: 0) {
+            SzkolnyM3TabBar(
+                tabs: NoticeFilter.allCases,
+                selection: $selectedFilter,
+                title: \.title
+            )
+
+            if filteredNotices.isEmpty && notices.isEmpty {
+                ScrollView {
                     EmptyStateView(
-                        systemImage: "star.bubble",
+                        systemImage: "face.smiling",
                         title: "Brak uwag",
                         subtitle: "Nie masz jeszcze żadnych uwag o zachowaniu."
                     )
-                } else {
-                    List {
-                        Section {
-                            pointsSummaryCard
-                                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                                .listRowSeparator(.hidden)
-                                .listRowBackground(Color.clear)
-                        }
+                    .padding(.top, 48)
+                }
+                .refreshable {
+                    await appState.syncActiveProfile(features: [.behaviour])
+                    reloadNotices()
+                }
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        pointsSummaryCard(palette: palette)
 
                         if filteredNotices.isEmpty {
-                            Section {
-                                Text("Brak uwag w wybranej kategorii.")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .center)
-                                    .padding(.vertical, 24)
-                            }
+                            Text("Brak uwag w wybranej kategorii.")
+                                .font(.subheadline)
+                                .foregroundStyle(palette.onSurfaceVariant)
+                                .padding(.vertical, 24)
                         } else {
-                            Section("Lista uwag") {
-                                ForEach(filteredNotices) { item in
-                                    Button {
-                                        selectedNotice = item
-                                    } label: {
-                                        noticeRow(item)
-                                    }
-                                    .buttonStyle(.plain)
+                            ForEach(filteredNotices) { item in
+                                Button {
+                                    selectedNotice = item
+                                } label: {
+                                    szkolnyNoticeCard(item, palette: palette)
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
-                    .listStyle(.insetGrouped)
+                    .padding(12)
+                }
+                .refreshable {
+                    await appState.syncActiveProfile(features: [.behaviour])
+                    reloadNotices()
                 }
             }
         }
-        .navigationTitle("Uwagi i zachowanie")
+        .background(palette.background)
+        .navigationTitle("Uwagi")
         .toolbar {
-            if notices.contains(where: { !$0.seen }) {
-                ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if notices.contains(where: { !$0.seen }) {
                     Button {
                         Task {
                             await appState.markSectionAsRead([.notice])
                             reloadNotices()
                         }
                     } label: {
-                        Image(systemName: "checkmark.circle.fill")
+                        Image(systemName: "eye")
                     }
                     .accessibilityLabel("Oznacz uwagi jako przeczytane")
                 }
+
+                Button {
+                    Task {
+                        await appState.syncActiveProfile(features: [.behaviour])
+                        reloadNotices()
+                    }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .disabled(appState.isSyncing)
+                .accessibilityLabel("Synchronizuj uwagi")
             }
         }
         .sheet(item: $selectedNotice) { notice in
             NoticeDetailSheet(notice: notice)
-        }
-        .refreshable {
-            await appState.syncActiveProfile(features: [.behaviour])
-            reloadNotices()
         }
         .onAppear {
             reloadNotices()
@@ -116,7 +125,7 @@ public struct BehaviourView: View {
         }
     }
 
-    private var pointsSummaryCard: some View {
+    private func pointsSummaryCard(palette: SzkolnyPalette) -> some View {
         let positiveCount = notices.filter { $0.notice.type == NoticeRecord.typePositive }.count
         let negativeCount = notices.filter { $0.notice.type == NoticeRecord.typeNegative }.count
         let neutralCount = notices.filter { $0.notice.type == NoticeRecord.typeNeutral }.count
@@ -132,131 +141,116 @@ public struct BehaviourView: View {
         let activeSum = currentSem == 2 ? sem2NoticesPts : sem1NoticesPts
         let currentTotal = Float(activeStart) + activeSum
 
-        return CardSectionView(title: "Podsumowanie zachowania", systemImage: "chart.bar.doc.horizontal") {
-            VStack(spacing: 12) {
-                HStack(spacing: 12) {
-                    statTile(title: "Pozytywne", value: "\(positiveCount)", color: .green)
-                    statTile(title: "Negatywne", value: "\(negativeCount)", color: .red)
-                    statTile(title: "Neutralne", value: "\(neutralCount)", color: .secondary)
-                }
-
-                if hasPointsData {
-                    Divider()
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Punkty (okres \(currentSem))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Text(formatPoints(currentTotal))
-                                .font(.title2)
-                                .fontWeight(.bold)
-                                .foregroundStyle(AppTheme.accentColor(for: appState.settings.colorTheme))
-                        }
-
-                        Spacer()
-
-                        VStack(alignment: .trailing, spacing: 2) {
-                            if startSem1 > 0 || sem1NoticesPts != 0 {
-                                Text("Okres 1: \(formatPoints(Float(startSem1) + sem1NoticesPts)) (start: \(startSem1))")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            if startSem2 > 0 || sem2NoticesPts != 0 {
-                                Text("Okres 2: \(formatPoints(Float(startSem2) + sem2NoticesPts)) (start: \(startSem2))")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func statTile(title: String, value: String, color: Color) -> some View {
-        VStack(spacing: 4) {
-            Text(value)
-                .font(.title3)
-                .fontWeight(.bold)
-                .foregroundStyle(color)
-            Text(title)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 6)
-        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
-    }
-
-    private func noticeRow(_ item: NoticeFull) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            if !item.seen {
-                UnreadDotView()
-                    .padding(.top, 6)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                statBox(title: "Pozytywne", value: "\(positiveCount)", valueColor: Color(argbHex: 0xFF2E7D32), palette: palette)
+                statBox(title: "Negatywne", value: "\(negativeCount)", valueColor: palette.error, palette: palette)
+                statBox(title: "Neutralne", value: "\(neutralCount)", valueColor: palette.onSecondaryContainer, palette: palette)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    noticeTypeBadge(type: item.notice.type)
-
-                    if let category = item.notice.category, !category.isEmpty {
-                        Text(category)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
-
-                    if let points = item.notice.points {
-                        Text(formatSignedPoints(points))
-                            .font(.caption)
-                            .fontWeight(.bold)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2)
-                            .background(pointsColor(points).opacity(0.15), in: Capsule())
-                            .foregroundStyle(pointsColor(points))
-                    }
-                }
-
-                Text(item.notice.text)
-                    .font(.body)
-                    .lineLimit(3)
-                    .foregroundStyle(.primary)
-
+            if hasPointsData {
                 HStack {
-                    Text(item.teacherName)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Punkty (Semestr \(currentSem))")
+                            .font(.caption)
+                            .foregroundStyle(palette.onSurfaceVariant)
+                        Text(formatPoints(currentTotal))
+                            .font(.title3.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(palette.primary)
+                    }
                     Spacer()
-                    Text(SchoolDate.formatShortDatePL(item.notice.addedDate))
+                    VStack(alignment: .trailing, spacing: 2) {
+                        if startSem1 > 0 || sem1NoticesPts != 0 {
+                            Text("Sem. 1: \(formatPoints(Float(startSem1) + sem1NoticesPts))")
+                                .font(.caption)
+                                .foregroundStyle(palette.onSurfaceVariant)
+                        }
+                        if startSem2 > 0 || sem2NoticesPts != 0 {
+                            Text("Sem. 2: \(formatPoints(Float(startSem2) + sem2NoticesPts))")
+                                .font(.caption)
+                                .foregroundStyle(palette.onSurfaceVariant)
+                        }
+                    }
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
             }
         }
-        .padding(.vertical, 4)
     }
 
-    private func noticeTypeBadge(type: Int) -> some View {
-        let info: (title: String, color: Color) = {
-            switch type {
-            case NoticeRecord.typePositive: return ("Pozytywna", .green)
-            case NoticeRecord.typeNegative: return ("Negatywna", .red)
-            default: return ("Neutralna", .gray)
+    private func statBox(title: String, value: String, valueColor: Color, palette: SzkolnyPalette) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(palette.onSecondaryContainer)
+            Text(value)
+                .font(.title3.weight(.semibold).monospacedDigit())
+                .foregroundStyle(valueColor)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.secondaryContainer, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    /// Exact SwiftUI port of `szkolny-android/res/layout/row_notices_item.xml`.
+    private func szkolnyNoticeCard(_ item: NoticeFull, palette: SzkolnyPalette) -> some View {
+        let typeMeta: (icon: String, color: Color) = {
+            switch item.notice.type {
+            case NoticeRecord.typePositive:
+                return ("hand.thumbsup.fill", Color(argbHex: 0xFF2E7D32))
+            case NoticeRecord.typeNegative:
+                return ("hand.thumbsdown.fill", palette.error)
+            default:
+                return ("info.circle.fill", palette.primary)
             }
         }()
-        return Text(info.title)
-            .font(.caption2)
-            .fontWeight(.semibold)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(info.color.opacity(0.16), in: Capsule())
-            .foregroundStyle(info.color)
-    }
 
-    private func pointsColor(_ points: Float) -> Color {
-        if points > 0 { return .green }
-        if points < 0 { return .red }
-        return .secondary
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: typeMeta.icon)
+                    .font(.body)
+                    .foregroundStyle(typeMeta.color)
+
+                if let category = item.notice.category, !category.isEmpty {
+                    Text(category)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(palette.onSurfaceVariant)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                if let points = item.notice.points {
+                    Text(formatSignedPoints(points))
+                        .font(.caption.weight(.bold).monospacedDigit())
+                        .foregroundStyle(points > 0 ? Color(argbHex: 0xFF2E7D32) : (points < 0 ? palette.error : palette.onSurfaceVariant))
+                }
+
+                if !item.seen {
+                    UnreadDotView(size: 10)
+                }
+            }
+
+            Text(item.notice.text)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(palette.primary)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            HStack {
+                Text(SchoolDate.formatShortDatePL(item.notice.addedDate))
+                if !item.teacherName.isEmpty {
+                    Text("• \(item.teacherName)")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(palette.onSurfaceVariant)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            palette.surfaceContainerHigh,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
     }
 
     private func formatPoints(_ value: Float) -> String {

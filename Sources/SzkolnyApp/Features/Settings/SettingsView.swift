@@ -5,6 +5,7 @@ import SzkolnyCore
 
 public struct SettingsView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var isMarkingRead: Bool = false
     @State private var isSyncingAll: Bool = false
@@ -13,6 +14,7 @@ public struct SettingsView: View {
 
     public var body: some View {
         @Bindable var settings = appState.settings
+        let palette = AppTheme.palette(for: settings.colorTheme, colorScheme: colorScheme)
 
         Form {
             Section("Profile") {
@@ -38,7 +40,7 @@ public struct SettingsView: View {
                     }
                 } label: {
                     HStack {
-                        Label("Oznacz wszystko jako przeczytane", systemImage: "checkmark.circle")
+                        Label("Oznacz wszystko jako przeczytane", systemImage: "eye")
                         Spacer()
                         let unseenTotal = appState.unseenCounts.values.reduce(0, +)
                         if isMarkingRead {
@@ -46,10 +48,10 @@ public struct SettingsView: View {
                         } else if unseenTotal > 0 {
                             Text("\(unseenTotal)")
                                 .font(.caption2.bold().monospacedDigit())
-                                .foregroundStyle(.white)
+                                .foregroundStyle(palette.onError)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(Color.accentColor, in: Capsule())
+                                .background(palette.error, in: Capsule())
                         }
                     }
                 }
@@ -73,17 +75,41 @@ public struct SettingsView: View {
                 .disabled(isSyncingAll || appState.profiles.isEmpty)
             }
 
-            Section("Wygląd") {
-                Picker("Motyw kolorystyczny", selection: $settings.colorTheme) {
-                    ForEach(AppColorTheme.allCases, id: \.self) { theme in
-                        HStack {
-                            Circle()
-                                .fill(AppTheme.accentColor(for: theme))
-                                .frame(width: 12, height: 12)
-                            Text(theme.displayName)
+            Section("Wygląd i motywy Szkolny.eu") {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(AppColorTheme.allCases, id: \.self) { theme in
+                            let themePal = AppTheme.palette(for: theme, colorScheme: colorScheme)
+                            let isSelected = settings.colorTheme == theme
+                            Button {
+                                settings.colorTheme = theme
+                            } label: {
+                                VStack(spacing: 6) {
+                                    ZStack {
+                                        Circle()
+                                            .fill(themePal.primaryContainer)
+                                            .frame(width: 40, height: 40)
+                                            .overlay(
+                                                Circle()
+                                                    .stroke(isSelected ? themePal.primary : Color.clear, lineWidth: 3)
+                                                    .padding(-3)
+                                            )
+                                        if isSelected {
+                                            Image(systemName: "checkmark")
+                                                .font(.caption.weight(.bold))
+                                                .foregroundStyle(themePal.onPrimaryContainer)
+                                        }
+                                    }
+                                    Text(shortThemeName(theme))
+                                        .font(.caption2.weight(isSelected ? .semibold : .regular))
+                                        .foregroundStyle(isSelected ? palette.primary : palette.onSurfaceVariant)
+                                }
+                                .padding(.vertical, 4)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .tag(theme)
                     }
+                    .padding(.vertical, 4)
                 }
 
                 Picker("Tryb wyglądu", selection: appearanceBinding(settings: settings)) {
@@ -145,7 +171,7 @@ public struct SettingsView: View {
                     BellSyncView()
                 } label: {
                     HStack {
-                        Label("Synchronizacja dzwonków", systemImage: "bell.badge.waveform")
+                        Label("Synchronizacja dzwonków", systemImage: "bell.and.waves.left.and.right")
                         Spacer()
                         Text("\(settings.bellSyncOffsetSeconds >= 0 ? "+" : "")\(settings.bellSyncOffsetSeconds) s")
                             .foregroundStyle(.secondary)
@@ -184,7 +210,20 @@ public struct SettingsView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(palette.background)
         .navigationTitle("Ustawienia")
+    }
+
+    private func shortThemeName(_ theme: AppColorTheme) -> String {
+        switch theme {
+        case .blue: return "Niebieski"
+        case .teal: return "Morski"
+        case .green: return "Zielony"
+        case .purple: return "Fioletowy"
+        case .red: return "Czerwony"
+        case .orange: return "Pomarańcz."
+        }
     }
 
     private func appearanceBinding(settings: SettingsStore) -> Binding<Int> {

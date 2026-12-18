@@ -5,6 +5,7 @@ import SzkolnyCore
 
 public struct AnnouncementsView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var announcements: [AnnouncementFull] = []
     @State private var selectedAnnouncement: AnnouncementFull?
@@ -13,29 +14,51 @@ public struct AnnouncementsView: View {
     public init() {}
 
     public var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
+
         Group {
             if announcements.isEmpty {
-                EmptyStateView(
-                    systemImage: "megaphone",
-                    title: "Brak ogłoszeń",
-                    subtitle: "Ogłoszenia szkolne pojawią się tutaj po synchronizacji."
-                )
-            } else {
-                List(announcements) { item in
-                    Button {
-                        selectedAnnouncement = item
-                    } label: {
-                        announcementRow(item)
-                    }
-                    .buttonStyle(.plain)
+                ScrollView {
+                    EmptyStateView(
+                        systemImage: "megaphone",
+                        title: "Brak ogłoszeń",
+                        subtitle: "Ogłoszenia szkolne pojawią się tutaj po synchronizacji."
+                    )
+                    .padding(.top, 48)
                 }
-                .listStyle(.plain)
+                .refreshable {
+                    await appState.syncActiveProfile(features: [.announcements])
+                    reloadAnnouncements()
+                }
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(announcements) { item in
+                            Button {
+                                selectedAnnouncement = item
+                            } label: {
+                                szkolnyAnnouncementRow(item, palette: palette)
+                            }
+                            .buttonStyle(.plain)
+
+                            Divider()
+                                .overlay(palette.outlineVariant.opacity(0.45))
+                                .padding(.leading, 68)
+                        }
+                    }
+                    .padding(.bottom, 24)
+                }
+                .refreshable {
+                    await appState.syncActiveProfile(features: [.announcements])
+                    reloadAnnouncements()
+                }
             }
         }
+        .background(palette.background)
         .navigationTitle("Ogłoszenia")
         .toolbar {
-            if announcements.contains(where: { !$0.seen }) {
-                ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if announcements.contains(where: { !$0.seen }) {
                     Button {
                         Task {
                             isMarkingAllRead = true
@@ -47,18 +70,26 @@ public struct AnnouncementsView: View {
                         if isMarkingAllRead {
                             ProgressView()
                         } else {
-                            Label("Oznacz wszystkie jako przeczytane", systemImage: "checkmark.circle")
+                            Image(systemName: "eye")
                         }
                     }
+                    .accessibilityLabel("Oznacz wszystkie jako przeczytane")
                 }
+
+                Button {
+                    Task {
+                        await appState.syncActiveProfile(features: [.announcements])
+                        reloadAnnouncements()
+                    }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .disabled(appState.isSyncing)
+                .accessibilityLabel("Synchronizuj ogłoszenia")
             }
         }
         .sheet(item: $selectedAnnouncement) { item in
             AnnouncementDetailSheet(announcement: item)
-        }
-        .refreshable {
-            await appState.syncActiveProfile(features: [.announcements])
-            reloadAnnouncements()
         }
         .onAppear {
             reloadAnnouncements()
@@ -71,54 +102,64 @@ public struct AnnouncementsView: View {
         }
     }
 
-    private func announcementRow(_ item: AnnouncementFull) -> some View {
+    /// Exact SwiftUI port of `szkolny-android/res/layout/row_announcements_item.xml`.
+    private func szkolnyAnnouncementRow(_ item: AnnouncementFull, palette: SzkolnyPalette) -> some View {
         let isUnread = !item.seen
 
-        return HStack(alignment: .top, spacing: 10) {
-            if isUnread {
-                UnreadDotView()
-                    .padding(.top, 6)
-            }
+        return HStack(alignment: .top, spacing: 14) {
+            ProfileAvatarView(name: item.teacherName.isEmpty ? "Szkoła" : item.teacherName, size: 40)
+                .padding(.top, 2)
 
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(item.teacherName.isEmpty ? "Ogłoszenie szkolne" : item.teacherName)
+                        .font(.body.weight(isUnread ? .bold : .regular))
+                        .foregroundStyle(palette.onSurface)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 4)
+
+                    if isUnread {
+                        UnreadDotView(size: 9)
+                    }
+
+                    Text(dateRangeText(for: item.announcement))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(isUnread ? palette.primary : palette.onSurfaceVariant)
+                }
+
                 Text(item.announcement.subject.isEmpty ? "Ogłoszenie" : item.announcement.subject)
-                    .font(.headline)
-                    .fontWeight(isUnread ? .bold : .semibold)
-                    .foregroundStyle(.primary)
+                    .font(.subheadline.weight(isUnread ? .semibold : .regular))
+                    .foregroundStyle(palette.onSurface)
+                    .lineLimit(1)
 
                 if let text = item.announcement.text, !text.isEmpty {
                     let preview = TextUtilities.htmlToPlainText(text)
                     if !preview.isEmpty {
                         Text(preview)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(3)
+                            .font(.caption)
+                            .foregroundStyle(palette.onSurfaceVariant)
+                            .lineLimit(2)
                     }
                 }
-
-                HStack {
-                    Label(item.teacherName, systemImage: "person")
-                    Spacer()
-                    Label(dateRangeText(for: item.announcement), systemImage: "calendar")
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 6)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
     }
 
     private func dateRangeText(for record: AnnouncementRecord) -> String {
         switch (record.startSchoolDate, record.endSchoolDate) {
         case let (start?, end?):
             if start == end {
-                return start.formattedPL
+                return start.shortFormattedPL
             }
-            return "\(start.formattedPL) – \(end.formattedPL)"
+            return "\(start.shortFormattedPL) – \(end.shortFormattedPL)"
         case let (start?, nil):
-            return "Od \(start.formattedPL)"
+            return "Od \(start.shortFormattedPL)"
         case let (nil, end?):
-            return "Do \(end.formattedPL)"
+            return "Do \(end.shortFormattedPL)"
         case (nil, nil):
             return SchoolDate.formatShortDatePL(record.addedDate)
         }

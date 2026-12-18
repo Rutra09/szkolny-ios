@@ -5,6 +5,7 @@ import SzkolnyCore
 
 public struct AgendaView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
 
     private enum ViewMode: Int, CaseIterable, Identifiable {
         case calendar = 0
@@ -36,33 +37,41 @@ public struct AgendaView: View {
     public init() {}
 
     public var body: some View {
+        let palette = AppTheme.palette(for: appState.settings.colorTheme, colorScheme: colorScheme)
         let filteredEvents = allEvents.filter { item in
             selectedTypeFilter == nil || item.event.type == selectedTypeFilter
         }
 
-        VStack(spacing: 0) {
-            VStack(spacing: 10) {
-                Picker("Tryb widoku", selection: $viewMode) {
-                    ForEach(ViewMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
+        ZStack(alignment: .bottomTrailing) {
+            VStack(spacing: 0) {
+                SzkolnyM3TabBar(
+                    tabs: ViewMode.allCases,
+                    selection: $viewMode,
+                    title: \.title
+                )
+
+                filterChipsBar(palette: palette)
+
+                Divider()
+                    .overlay(palette.outlineVariant.opacity(0.5))
+
+                switch viewMode {
+                case .calendar:
+                    calendarView(events: filteredEvents, palette: palette)
+                case .list:
+                    chronologicalListView(events: filteredEvents, palette: palette)
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-
-                filterChipsBar
             }
-            .padding(.vertical, 10)
-            .background(Color(.secondarySystemGroupedBackground))
+            .background(palette.background)
 
-            Divider()
-
-            switch viewMode {
-            case .calendar:
-                calendarView(events: filteredEvents)
-            case .list:
-                chronologicalListView(events: filteredEvents)
+            SzkolnyFAB(
+                systemImage: "plus",
+                accessibilityLabel: "Dodaj wydarzenie"
+            ) {
+                showAddEventSheet = true
             }
+            .padding(.trailing, 16)
+            .padding(.bottom, 16)
         }
         .navigationTitle("Terminarz")
         .toolbar {
@@ -74,7 +83,7 @@ public struct AgendaView: View {
                             loadData()
                         }
                     } label: {
-                        Image(systemName: "checkmark.circle.fill")
+                        Image(systemName: "eye")
                     }
                     .accessibilityLabel("Oznacz wydarzenia jako przeczytane")
                 }
@@ -89,11 +98,12 @@ public struct AgendaView: View {
                 }
 
                 Button {
-                    showAddEventSheet = true
+                    Task { await appState.syncActiveProfile(features: [.agenda, .homework]) }
                 } label: {
-                    Image(systemName: "plus")
+                    Image(systemName: "arrow.clockwise")
                 }
-                .accessibilityLabel("Dodaj wydarzenie")
+                .disabled(appState.isSyncing)
+                .accessibilityLabel("Synchronizuj terminarz")
             }
         }
         .sheet(item: $selectedEvent) { item in
@@ -113,16 +123,16 @@ public struct AgendaView: View {
         }
     }
 
-    private var filterChipsBar: some View {
+    private func filterChipsBar(palette: SzkolnyPalette) -> some View {
         let uniqueTypes = distinctTypes(from: allEvents)
-        let accent = AppTheme.accentColor(for: appState.settings.colorTheme)
 
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 filterChip(
                     title: "Wszystkie",
-                    color: accent,
-                    isSelected: selectedTypeFilter == nil
+                    color: palette.primary,
+                    isSelected: selectedTypeFilter == nil,
+                    palette: palette
                 ) {
                     selectedTypeFilter = nil
                 }
@@ -131,69 +141,83 @@ public struct AgendaView: View {
                     filterChip(
                         title: entry.name,
                         color: Color(argbHex: entry.color),
-                        isSelected: selectedTypeFilter == entry.type
+                        isSelected: selectedTypeFilter == entry.type,
+                        palette: palette
                     ) {
                         selectedTypeFilter = (selectedTypeFilter == entry.type) ? nil : entry.type
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
         }
+        .background(palette.surfaceContainerLow)
     }
 
-    private func filterChip(title: String, color: Color, isSelected: Bool, action: @escaping () -> Void) -> some View {
+    private func filterChip(
+        title: String,
+        color: Color,
+        isSelected: Bool,
+        palette: SzkolnyPalette,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Circle()
                     .fill(isSelected ? Color.white : color)
                     .frame(width: 8, height: 8)
                 Text(title)
-                    .font(.caption.weight(.semibold))
+                    .font(.caption.weight(.medium))
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(
-                Capsule()
-                    .fill(isSelected ? color : Color(.tertiarySystemGroupedBackground))
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isSelected ? color : Color.clear)
             )
-            .foregroundStyle(isSelected ? .white : .primary)
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(isSelected ? Color.clear : palette.outline.opacity(0.6), lineWidth: 1)
+            )
+            .foregroundStyle(isSelected ? Color.white : palette.onSurface)
         }
         .buttonStyle(.plain)
     }
 
-    private func calendarView(events: [EventFull]) -> some View {
+    private func calendarView(events: [EventFull], palette: SzkolnyPalette) -> some View {
         let eventsByDate = Dictionary(grouping: events, by: { $0.event.date })
         let dayEvents = eventsByDate[selectedDate.value] ?? []
 
         return ScrollView {
-            VStack(spacing: 16) {
-                monthCalendarCard(eventsByDate: eventsByDate)
+            VStack(spacing: 14) {
+                monthCalendarCard(eventsByDate: eventsByDate, palette: palette)
 
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("\(selectedDate.weekdayNamePL), \(selectedDate.formattedPL)")
-                            .font(.headline)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(palette.primary)
                         Spacer()
                         Text("\(dayEvents.count) wyd.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(palette.onSurfaceVariant)
                     }
                     .padding(.horizontal, 4)
 
                     if dayEvents.isEmpty {
-                        EmptyStateView(
-                            systemImage: "calendar",
-                            title: "Brak wydarzeń tego dnia",
-                            subtitle: "Naciśnij +, aby dodać własne wydarzenie lub sprawdzian."
-                        )
-                        .padding(.vertical, 16)
+                        Text("Brak wydarzeń tego dnia.")
+                            .font(.subheadline)
+                            .foregroundStyle(palette.onSurfaceVariant)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 12)
                     } else {
                         LazyVStack(spacing: 8) {
                             ForEach(dayEvents) { item in
                                 Button {
                                     selectedEvent = item
                                 } label: {
-                                    AgendaEventRow(item: item)
+                                    SzkolnyAgendaEventCard(item: item, palette: palette)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -201,28 +225,29 @@ public struct AgendaView: View {
                     }
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
+            .padding(.bottom, 88)
         }
-        .background(Color(.systemGroupedBackground))
         .refreshable {
             await appState.syncActiveProfile(features: [.agenda, .homework])
         }
     }
 
-    private func monthCalendarCard(eventsByDate: [Int: [EventFull]]) -> some View {
+    private func monthCalendarCard(eventsByDate: [Int: [EventFull]], palette: SzkolnyPalette) -> some View {
         let cal = SchoolDate.polishCalendar
         let daysInMonth = cal.range(of: .day, in: .month, for: displayedMonthStart.asDate)?.count ?? 30
         let firstWeekdayOffset = displayedMonthStart.weekdayIndex
         let today = SchoolDate.today()
-        let accent = AppTheme.accentColor(for: appState.settings.colorTheme)
         let weekdayHeaders = ["Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd"]
 
-        return VStack(spacing: 12) {
+        return VStack(spacing: 10) {
             HStack {
                 Button {
                     shiftMonth(by: -1)
                 } label: {
                     Image(systemName: "chevron.left")
+                        .foregroundStyle(palette.onSurfaceVariant)
                         .padding(6)
                 }
                 .buttonStyle(.plain)
@@ -231,6 +256,7 @@ public struct AgendaView: View {
 
                 Text(monthTitle(for: displayedMonthStart))
                     .font(.headline)
+                    .foregroundStyle(palette.primary)
 
                 Spacer()
 
@@ -241,10 +267,10 @@ public struct AgendaView: View {
                 } label: {
                     Text("Dziś")
                         .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(accent.opacity(0.14), in: Capsule())
-                        .foregroundStyle(accent)
+                        .foregroundStyle(palette.onSecondaryContainer)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(palette.secondaryContainer, in: Capsule())
                 }
                 .buttonStyle(.plain)
 
@@ -252,6 +278,7 @@ public struct AgendaView: View {
                     shiftMonth(by: 1)
                 } label: {
                     Image(systemName: "chevron.right")
+                        .foregroundStyle(palette.onSurfaceVariant)
                         .padding(6)
                 }
                 .buttonStyle(.plain)
@@ -261,7 +288,7 @@ public struct AgendaView: View {
                 ForEach(weekdayHeaders, id: \.self) { label in
                     Text(label)
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.onSurfaceVariant)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -269,11 +296,10 @@ public struct AgendaView: View {
             let totalCells = firstWeekdayOffset + daysInMonth
             let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
 
-            LazyVGrid(columns: columns, spacing: 6) {
+            LazyVGrid(columns: columns, spacing: 4) {
                 ForEach(0..<totalCells, id: \.self) { index in
                     if index < firstWeekdayOffset {
-                        Color.clear
-                            .frame(height: 40)
+                        Color.clear.frame(height: 40)
                     } else {
                         let dayNum = index - firstWeekdayOffset + 1
                         let cellDate = SchoolDate(year: displayedMonthStart.year, month: displayedMonthStart.month, day: dayNum)
@@ -287,12 +313,12 @@ public struct AgendaView: View {
                             VStack(spacing: 3) {
                                 Text("\(dayNum)")
                                     .font(.subheadline.weight(isSelected || isToday ? .bold : .regular))
-                                    .foregroundStyle(isSelected ? .white : (isToday ? accent : .primary))
+                                    .foregroundStyle(isSelected ? palette.onPrimary : (isToday ? palette.primary : palette.onSurface))
 
                                 HStack(spacing: 2) {
                                     ForEach(Array(cellEvents.prefix(3).enumerated()), id: \.offset) { _, ev in
                                         Circle()
-                                            .fill(isSelected ? Color.white : Color(argbHex: ev.typeColor))
+                                            .fill(isSelected ? palette.onPrimary : Color(argbHex: ev.typeColor))
                                             .frame(width: 5, height: 5)
                                     }
                                 }
@@ -301,8 +327,8 @@ public struct AgendaView: View {
                             .frame(maxWidth: .infinity)
                             .frame(height: 40)
                             .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(isSelected ? accent : (isToday ? accent.opacity(0.12) : Color.clear))
+                                Circle()
+                                    .fill(isSelected ? palette.primary : (isToday ? palette.secondaryContainer : Color.clear))
                             )
                         }
                         .buttonStyle(.plain)
@@ -311,10 +337,13 @@ public struct AgendaView: View {
             }
         }
         .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(
+            palette.surfaceContainerHigh,
+            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+        )
     }
 
-    private func chronologicalListView(events: [EventFull]) -> some View {
+    private func chronologicalListView(events: [EventFull], palette: SzkolnyPalette) -> some View {
         let today = SchoolDate.today()
         let filtered = showPastInList ? events : events.filter { $0.event.schoolDate >= today }
         let grouped = Dictionary(grouping: filtered, by: { $0.event.date })
@@ -324,40 +353,45 @@ public struct AgendaView: View {
             if sortedDates.isEmpty {
                 ScrollView {
                     EmptyStateView(
-                        systemImage: "calendar.badge.checkmark",
+                        systemImage: "calendar",
                         title: "Brak nadchodzących wydarzeń",
                         subtitle: showPastInList
                             ? "Brak zapisanych wydarzeń w terminarzu."
                             : "Brak nadchodzących sprawdzianów, zadań i wydarzeń."
                     )
                     .padding(.top, 48)
-                    .frame(maxWidth: .infinity)
                 }
-                .background(Color(.systemGroupedBackground))
                 .refreshable {
                     await appState.syncActiveProfile(features: [.agenda, .homework])
                 }
             } else {
-                List {
-                    ForEach(sortedDates, id: \.self) { dateVal in
-                        let date = SchoolDate(value: dateVal)
-                        let dayItems = grouped[dateVal] ?? []
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        ForEach(sortedDates, id: \.self) { dateVal in
+                            let date = SchoolDate(value: dateVal)
+                            let dayItems = grouped[dateVal] ?? []
 
-                        Section {
-                            ForEach(dayItems) { item in
-                                Button {
-                                    selectedEvent = item
-                                } label: {
-                                    AgendaEventRow(item: item, embeddedInList: true)
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("\(date.weekdayNamePL), \(date.formattedPL)")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(palette.primary)
+                                    .padding(.horizontal, 4)
+
+                                ForEach(dayItems) { item in
+                                    Button {
+                                        selectedEvent = item
+                                    } label: {
+                                        SzkolnyAgendaEventCard(item: item, palette: palette)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
                             }
-                        } header: {
-                            Text("\(date.weekdayNamePL), \(date.formattedPL)")
                         }
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.top, 12)
+                    .padding(.bottom, 88)
                 }
-                .listStyle(.insetGrouped)
                 .refreshable {
                     await appState.syncActiveProfile(features: [.agenda, .homework])
                 }
@@ -401,75 +435,72 @@ public struct AgendaView: View {
     }
 }
 
-private struct AgendaEventRow: View {
+/// Exact SwiftUI port of `szkolny-android/res/layout/agenda_event_item.xml`:
+/// 8dp rounded card with tinted event-type fill, colored 1.5pt outline, and top-right red unread circle.
+private struct SzkolnyAgendaEventCard: View {
     let item: EventFull
-    var embeddedInList: Bool = false
+    let palette: SzkolnyPalette
 
     var body: some View {
-        let content = HStack(alignment: .top, spacing: 12) {
-            RoundedRectangle(cornerRadius: 2)
-                .fill(Color(argbHex: item.typeColor))
-                .frame(width: 4)
+        let tint = Color(argbHex: item.typeColor)
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(item.typeName)
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Color(argbHex: item.typeColor).opacity(0.16), in: Capsule())
-                        .foregroundStyle(Color(argbHex: item.typeColor))
-
-                    if !item.subjectName.isEmpty {
-                        Text(item.subjectName)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-
-                    if !item.seen {
-                        UnreadDotView()
-                    }
-
-                    Spacer()
-
-                    if let time = item.event.schoolTime?.formattedHM {
-                        Text(time)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Text(item.event.topic)
-                    .font(.subheadline.weight(.medium))
+        ZStack(alignment: .topTrailing) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(headlineText)
+                    .font(.body.weight(.medium))
                     .strikethrough(item.event.isDone)
-                    .foregroundStyle(item.event.isDone ? .secondary : .primary)
+                    .foregroundStyle(item.event.isDone ? palette.onSurfaceVariant : palette.onSurface)
                     .lineLimit(3)
+                    .padding(.trailing, !item.seen ? 18 : 0)
 
-                HStack(spacing: 10) {
-                    if !item.teacherName.isEmpty {
-                        Label(item.teacherName, systemImage: "person")
-                    }
-                    if item.event.addedManually {
-                        Label("Własne", systemImage: "square.and.pencil")
-                    }
-                    if item.event.isDone {
-                        Label("Ukończono", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                    }
+                if !subtitleText.isEmpty {
+                    Text(subtitleText)
+                        .font(.caption)
+                        .foregroundStyle(palette.onSurfaceVariant)
+                        .lineLimit(2)
                 }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                tint.opacity(0.16),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(tint.opacity(0.85), lineWidth: 1.5)
+            )
+
+            if !item.seen {
+                UnreadDotView(size: 10)
+                    .padding(8)
             }
         }
-        .padding(.vertical, 4)
+    }
 
-        if embeddedInList {
-            content
-        } else {
-            content
-                .padding(12)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    private var headlineText: String {
+        if item.event.topic.isEmpty {
+            return item.typeName
         }
+        return "\(item.typeName) – \(item.event.topic)"
+    }
+
+    private var subtitleText: String {
+        var parts: [String] = []
+        if let time = item.event.schoolTime?.formattedHM {
+            parts.append(time)
+        }
+        if !item.subjectName.isEmpty {
+            parts.append(item.subjectName)
+        }
+        if !item.teacherName.isEmpty {
+            parts.append(item.teacherName)
+        }
+        if item.event.isDone {
+            parts.append("Wykonane")
+        } else if item.event.addedManually {
+            parts.append("Własne")
+        }
+        return parts.joined(separator: ", ")
     }
 }
