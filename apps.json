@@ -1,0 +1,66 @@
+{
+  "$schema": "https://github.com/SideStore/sidestore-source-types/raw/main/schema.json",
+  "name": "Szkolny.eu iOS",
+  "identifier": "eu.szkolny.ios.source",
+  "subtitle": "Nieoficjalna aplikacja Szkolny.eu na iOS (Librus Synergia)",
+  "description": "Źródło SideStore i AltStore z automatycznymi aktualizacjami aplikacji Szkolny.eu dla iOS.",
+  "iconURL": "https://raw.githubusercontent.com/Rutra09/szkolny-ios/main/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+  "website": "https://github.com/Rutra09/szkolny-ios",
+  "tintColor": "#00538C",
+  "featuredApps": [
+    "eu.szkolny.ios"
+  ],
+  "apps": [
+    {
+      "name": "Szkolny.eu",
+      "bundleIdentifier": "eu.szkolny.ios",
+      "developerName": "Rutra09",
+      "subtitle": "Dziennik Librus Synergia z oryginalnym UI Szkolny.eu",
+      "localizedDescription": "Natywny port aplikacji Szkolny.eu dla iOS (SwiftUI, iOS 17+) z oryginalnym interfejsem Material 3, wysuwanym drawerem z przełącznikiem profili, proporcjonalnym planem lekcji, rozwijanymi ocenami z kalkulatorem średniej, terminarzem, frekwencją (AttendanceBar), wiadomościami, zadaniami domowymi, notatkami z załącznikami oraz funkcją Znajomi.",
+      "iconURL": "https://raw.githubusercontent.com/Rutra09/szkolny-ios/main/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "tintColor": "#00538C",
+      "category": "education",
+      "version": "1.2.0",
+      "versionDate": "2026-12-20T00:00:00+01:00",
+      "versionDescription": "Nowy interfejs zgodny z oryginalnym Szkolny.eu (Material 3, wysuwany drawer, proporcjonalna siatka planu lekcji, zwijane przedmioty ocen, AttendanceBar) oraz oficjalne wsparcie źródła SideStore.",
+      "downloadURL": "https://github.com/Rutra09/szkolny-ios/releases/download/v1.2.0/Szkolny-iOS-SideStore.ipa",
+      "size": 6259822,
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      },
+      "versions": [
+        {
+          "version": "1.2.0",
+          "buildVersion": "4",
+          "date": "2026-12-20T00:00:00+01:00",
+          "localizedDescription": "Nowy interfejs zgodny z oryginalnym Szkolny.eu (Material 3, wysuwany drawer z nagłówkiem konta, proporcjonalna siatka planu lekcji, rozwijane oceny, AttendanceBar) oraz wsparcie źródła SideStore.",
+          "downloadURL": "https://github.com/Rutra09/szkolny-ios/releases/download/v1.2.0/Szkolny-iOS-SideStore.ipa",
+          "size": 6259822,
+          "minOSVersion": "17.0"
+        },
+        {
+          "version": "1.1.0",
+          "buildVersion": "3",
+          "date": "2026-12-07T18:42:15Z",
+          "localizedDescription": "Sortowanie alfabetyczne ocen A-Z, Znajomi (kody QR i wspólne okienka), załączniki w notatkach oraz automatyczne przełączanie planu lekcji na kolejny dzień.",
+          "downloadURL": "https://github.com/Rutra09/szkolny-ios/releases/download/v1.1.0/Szkolny-iOS-AltStore.ipa",
+          "size": 6259822,
+          "sha256": "c54d58b341a53dd1e398ffc2ab9d623bd649330360593a807e721c19dba5f9fe",
+          "minOSVersion": "17.0"
+        }
+      ]
+    }
+  ],
+  "news": [
+    {
+      "title": "Szkolny.eu 1.2.0 — Oryginalny UI i źródło SideStore",
+      "identifier": "szkolny-ios-release-1-2-0",
+      "caption": "Nowy interfejs wzorowany na oryginalnym Szkolny.eu (Material 3) oraz automatyczne aktualizacje przez SideStore.",
+      "date": "2026-12-20T00:00:00+01:00",
+      "tintColor": "#00538C",
+      "notify": true,
+      "appID": "eu.szkolny.ios"
+    }
+  ]
+}

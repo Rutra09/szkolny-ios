@@ -1,6 +1,34 @@
 # Szkolny.eu dla systemu iOS
 
-Natywny port aplikacji [szkolny-eu/szkolny-android](https://github.com/szkolny-eu/szkolny-android) napisany od podstaw w **Swift 5.9+** i **SwiftUI** dla systemu **iOS 17+**.
+Natywny port aplikacji [szkolny-eu/szkolny-android](https://github.com/szkolny-eu/szkolny-android) napisany od podstaw w **Swift 5.9+** i **SwiftUI** dla systemu **iOS 17+**, odwzorowujący oryginalny interfejs **Material 3** z Szkolny.eu.
+
+## Instalacja przez SideStore (zalecane — automatyczne aktualizacje)
+
+Repozytorium udostępnia gotowe źródło **SideStore / AltStore 2.0** (`apps.json`), aktualizowane automatycznie przez GitHub Actions przy każdym nowym buildzie.
+
+### 1. Dodaj źródło w SideStore (1 kliknięcie na iPhonie)
+
+- **Link bezpośredni (SideStore):**
+  `sidestore://source?url=https://raw.githubusercontent.com/Rutra09/szkolny-ios/main/apps.json`
+- **Link bezpośredni (AltStore):**
+  `altstore://source?url=https://raw.githubusercontent.com/Rutra09/szkolny-ios/main/apps.json`
+
+### 2. Lub dodaj ręcznie w aplikacji SideStore
+
+1. Otwórz **SideStore** na iPhonie (z aktywnym VPN / WireGuard).
+2. Wejdź w zakładkę **Sources** → **`+`** (prawy górny róg).
+3. Wklej adres źródła:
+   ```text
+   https://raw.githubusercontent.com/Rutra09/szkolny-ios/main/apps.json
+   ```
+4. Otwórz źródło **Szkolny.eu iOS** i kliknij **GET / FREE** obok aplikacji **Szkolny.eu**.
+5. Nowe wersje pojawią się automatycznie w zakładce **My Apps** w SideStore.
+
+### 3. Instalacja ręczna z pliku `.ipa` (SideStore / AltStore)
+
+1. Pobierz najnowszy plik `Szkolny-iOS-SideStore.ipa` (lub `Szkolny-iOS-AltStore.ipa`) z zakładki **[Releases](https://github.com/Rutra09/szkolny-ios/releases/latest)**.
+2. Otwórz **SideStore** lub **AltStore** → **My Apps** → **`+`** → wybierz pobrany plik `.ipa`.
+3. Aplikacja działa na darmowym Apple ID (nie wymaga płatnych uprawnień / entitlements).
 
 ## Zakres projektu
 
@@ -8,29 +36,14 @@ Natywny port aplikacji [szkolny-eu/szkolny-android](https://github.com/szkolny-e
   - Baza danych **GRDB.swift (SQLite)** odzwierciedlająca schemat encji `AppDb`
   - Przechowywanie haseł i tokenów OAuth w **Keychain** + izolowany `CookieStore`
   - Klient HTTP oparty o `URLSession` z ręczną obsługą przekierowań (OAuth / `DZIENNIKSID`)
-  - Pełna obsługa dziennika **Librus Synergia**:
-    - Logowanie przez **Portal Librus** (e-mail + hasło, w tym obsługa reCAPTCHA w `WKWebView`), **Synergię** (login + hasło), **JST** (kod + PIN)
-    - Wszystkie endpointy **Librus API 2.0** (oceny wszystkich typów, plan lekcji i zastępstwa, terminarz, frekwencja, uwagi, ogłoszenia, szczęśliwy numerek, nauczyciele, przedmioty, klasy, sale)
-    - Scraper HTML **Synergia** (`SwiftSoup`) dla zadań domowych, numeru w dzienniku, załączników oraz wiadomości zapasowych
-    - API XML **Wiadomości Librus** (odebrane, wysłane, kosz, lista odbiorców, wysyłanie, załączniki) z automatycznym fallbackiem do Synergii
-  - Menedżery logiki biznesowej (`GradesManager`, `TimetableManager`, `AttendanceManager`, `EventManager`, `BadgeManager`, `SettingsStore`)
-- **SzkolnyApp** — kompletny interfejs użytkownika **SwiftUI** dla iPhone oraz iPad (`TabView` / `NavigationSplitView`):
-  - Ekran startowy z konfigurowalnymi kartami, odliczaniem do końca lekcji/przerwy i synchronizacją dzwonka
-  - Plan lekcji (zastępstwa, odwołania, przesunięcia, ręczne wpisy)
-  - Oceny + kalkulator średniej ("co jeśli")
-  - Terminarz (widok kalendarza i listy, dodawanie własnych wydarzeń)
-  - Zadania domowe (filtry i odznaczanie jako wykonane)
-  - Frekwencja (wykresy Swift Charts, progi 50% per przedmiot)
-  - Wiadomości (skrzynka, wysłane, tworzenie wiadomości, załączniki)
-  - Uwagi i osiągnięcia, Ogłoszenia, Notatki własne, Nauczyciele, Powiadomienia, Globalna wyszukiwarka, Menedżer profili i Ustawienia.
-
-## Instalacja przez AltStore (bez komputera Mac)
-
-Projekt nie wymaga lokalnego Xcode ani płatnego konta Apple Developer — gotowy plik `.ipa` buduje GitHub Actions:
-
-1. Wypchnij repozytorium na GitHub (gałąź `main` lub `develop`), wejdź w zakładkę **Actions** i poczekaj na zakończenie workflow **iOS Build & Test (AltStore IPA)**.
-2. Pobierz artefakt **Szkolny-iOS-AltStore** i rozpakuj z niego plik `Szkolny-iOS-AltStore.ipa`.
-3. Prześlij plik `.ipa` na iPhone'a (np. przez AirDrop, iCloud Drive lub Pliki), otwórz aplikację **AltStore** na telefonie, przejdź do zakładki **My Apps**, kliknij **`+`** w lewym górnym rogu i wybierz `Szkolny-iOS-AltStore.ipa`. AltStore podpisze aplikację Twoim Apple ID (na darmowym koncie Apple ID wymagane jest odświeżenie podpisu w AltStore co 7 dni przez AltServer).
+  - Pełna obsługa dziennika **Librus Synergia** (Portal Librus z obsługą reCAPTCHA, Synergia, JST, API 2.0, scraper zadań i wiadomości XML)
+  - Menedżery logiki biznesowej (`GradesManager`, `TimetableManager`, `AttendanceManager`, `EventManager`, `BadgeManager`, `SettingsStore`, `FriendTimetableHelper`, `NoteAttachmentStorage`)
+- **SzkolnyApp** — interfejs **SwiftUI** wierny oryginalnemu **Szkolny.eu (Material 3)**:
+  - Wysuwany **Navigation Drawer** z nagłówkiem konta i szybkim przełączaniem profili + dolny pasek nawigacji
+  - Ekran główny z wypełnionymi kartami Material 3 (Szczęśliwy numerek, Plan lekcji z odliczaniem i synchronizacją dzwonka, Ostatnie oceny, Najbliższe wydarzenia, Notatki, Frekwencja)
+  - Plan lekcji w formie proporcjonalnej siatki godzinowej z linią aktualnej godziny, zastępstwami, odwołaniami i ręcznymi wpisami
+  - Rozwijane przedmioty ocen z kompaktowymi kafelkami `GradeView`, statystykami semestrów i kalkulatorem średniej
+  - Terminarz (kalendarz i lista z obramowanymi kartami), Frekwencja (`AttendanceBar` + wykresy Swift Charts), Wiadomości, Zadania domowe, Uwagi, Ogłoszenia, Notatki z załącznikami, Znajomi, Nauczyciele, Powiadomienia, Wyszukiwarka i Ustawienia motywów Szkolny.eu.
 
 ## Budowanie projektu (macOS / Xcode)
 
@@ -44,7 +57,7 @@ Projekt nie wymaga lokalnego Xcode ani płatnego konta Apple Developer — gotow
    xcodegen generate
    open Szkolny.xcodeproj
    ```
-3. Automatyczne budowanie i testy uruchamia workflow GitHub Actions w [.github/workflows/ios-build.yml](.github/workflows/ios-build.yml).
+3. Automatyczne budowanie, pakowanie `.ipa` oraz aktualizacja źródła `apps.json` działają w [.github/workflows/ios-build.yml](.github/workflows/ios-build.yml).
 
 ## Licencja
 

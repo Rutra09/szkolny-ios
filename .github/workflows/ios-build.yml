@@ -1,4 +1,4 @@
-name: iOS Build & Test (AltStore IPA)
+name: iOS Build & Test (SideStore / AltStore IPA)
 
 on:
   push:
@@ -12,12 +12,24 @@ permissions:
 
 jobs:
   core-tests-and-ipa:
-    name: SwiftPM Tests & AltStore IPA Build
+    name: SwiftPM Tests & SideStore/AltStore IPA Build
     runs-on: macos-15
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read app version from project.yml
+        id: version
+        run: |
+          MARKETING_VERSION=$(grep -E 'MARKETING_VERSION:' project.yml | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          BUILD_VERSION=$(grep -E 'CURRENT_PROJECT_VERSION:' project.yml | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "marketing=${MARKETING_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build=${BUILD_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${MARKETING_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Resolved version: ${MARKETING_VERSION} (build ${BUILD_VERSION})"
 
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
@@ -46,32 +58,63 @@ jobs:
             DEVELOPMENT_TEAM="" \
             build
 
-      - name: Package Szkolny-iOS-AltStore.ipa
+      - name: Package SideStore & AltStore IPAs
         run: |
           APP_PATH="build/Build/Products/Release-iphoneos/Szkolny.app"
           test -d "$APP_PATH"
-          rm -rf Payload Szkolny-iOS-AltStore.ipa
+          rm -rf Payload Szkolny-iOS-SideStore.ipa Szkolny-iOS-AltStore.ipa
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
-          zip -qr Szkolny-iOS-AltStore.ipa Payload
-          ls -lh Szkolny-iOS-AltStore.ipa
+          zip -qr Szkolny-iOS-SideStore.ipa Payload
+          cp Szkolny-iOS-SideStore.ipa Szkolny-iOS-AltStore.ipa
+          ls -lh Szkolny-iOS-SideStore.ipa Szkolny-iOS-AltStore.ipa
 
-      - name: Upload AltStore IPA Artifact
+      - name: Update SideStore source manifest (apps.json)
+        run: |
+          RELEASE_TAG="${{ steps.version.outputs.tag }}"
+          DOWNLOAD_URL="https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/Szkolny-iOS-SideStore.ipa"
+          RELEASE_NOTES="Szkolny.eu iOS v${{ steps.version.outputs.marketing }} (arm64): oryginalny interfejs Szkolny.eu Material 3 (wysuwany drawer z nagłówkiem konta, proporcjonalna siatka planu lekcji, zwijane przedmioty ocen, AttendanceBar), Znajomi, załączniki w notatkach oraz oficjalne źródło SideStore / AltStore."
+          python3 scripts/update_sidestore_source.py \
+            --source apps.json \
+            --ipa Szkolny-iOS-SideStore.ipa \
+            --version "${{ steps.version.outputs.marketing }}" \
+            --build "${{ steps.version.outputs.build }}" \
+            --download-url "${DOWNLOAD_URL}" \
+            --notes "${RELEASE_NOTES}"
+
+      - name: Upload SideStore / AltStore IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Szkolny-iOS-AltStore
-          path: Szkolny-iOS-AltStore.ipa
+          name: Szkolny-iOS-SideStore
+          path: |
+            Szkolny-iOS-SideStore.ipa
+            apps.json
           retention-days: 30
 
-      - name: Publish GitHub Release (Direct Download Link)
+      - name: Publish GitHub Release & SideStore Source
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.1.0 >/dev/null 2>&1; then
-            gh release upload v1.1.0 Szkolny-iOS-AltStore.ipa --clobber
+          RELEASE_TAG="${{ steps.version.outputs.tag }}"
+          RELEASE_TITLE="Szkolny.eu iOS ${RELEASE_TAG} (SideStore / AltStore)"
+          RELEASE_NOTES="Szkolny.eu iOS ${RELEASE_TAG} (arm64): oryginalny interfejs Szkolny.eu Material 3, wysuwany drawer z przełącznikiem profili, proporcjonalna siatka planu lekcji, zwijane przedmioty ocen, AttendanceBar oraz źródło SideStore/AltStore (https://raw.githubusercontent.com/${{ github.repository }}/main/apps.json)."
+
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" Szkolny-iOS-SideStore.ipa Szkolny-iOS-AltStore.ipa apps.json --clobber
           else
-            gh release create v1.1.0 Szkolny-iOS-AltStore.ipa \
-              --title "Szkolny.eu iOS v1.1.0 (AltStore)" \
-              --notes "Szkolny.eu iOS v1.1.0 (arm64): odświeżony interfejs Apple iOS HIG, widok ocen i historii popraw, domyślne sortowanie alfabetyczne A-Z, Znajomi (QR/kody i wspólne okienka), załączniki w notatkach, automatyczne przełączanie planu lekcji na kolejny dzień oraz ikona Librus."
+            gh release create "${RELEASE_TAG}" Szkolny-iOS-SideStore.ipa Szkolny-iOS-AltStore.ipa apps.json \
+              --title "${RELEASE_TITLE}" \
+              --notes "${RELEASE_NOTES}"
+          fi
+
+      - name: Commit updated apps.json to main
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet apps.json; then
+            git add apps.json
+            git commit -m "chore: update SideStore apps.json for ${{ steps.version.outputs.tag }} [skip ci]"
+            git push origin HEAD:main
           fi
