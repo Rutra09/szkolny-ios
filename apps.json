@@ -21,10 +21,10 @@
       "tintColor": "#00538C",
       "category": "education",
       "version": "1.2.0",
-      "versionDate": "2026-12-20T00:00:00+01:00",
-      "versionDescription": "Nowy interfejs zgodny z oryginalnym Szkolny.eu (Material 3, wysuwany drawer, proporcjonalna siatka planu lekcji, zwijane przedmioty ocen, AttendanceBar) oraz oficjalne wsparcie źródła SideStore.",
+      "versionDate": "2026-12-19T23:19:40Z",
+      "versionDescription": "Szkolny.eu iOS v1.2.0 (arm64): oryginalny interfejs Szkolny.eu Material 3 (wysuwany drawer z nagłówkiem konta, proporcjonalna siatka planu lekcji, zwijane przedmioty ocen, AttendanceBar), Znajomi, załączniki w notatkach oraz oficjalne źródło SideStore / AltStore.",
       "downloadURL": "https://github.com/Rutra09/szkolny-ios/releases/download/v1.2.0/Szkolny-iOS-SideStore.ipa",
-      "size": 6259822,
+      "size": 6259821,
       "appPermissions": {
         "entitlements": [],
         "privacy": {}
@@ -33,10 +33,11 @@
         {
           "version": "1.2.0",
           "buildVersion": "4",
-          "date": "2026-12-20T00:00:00+01:00",
-          "localizedDescription": "Nowy interfejs zgodny z oryginalnym Szkolny.eu (Material 3, wysuwany drawer z nagłówkiem konta, proporcjonalna siatka planu lekcji, rozwijane oceny, AttendanceBar) oraz wsparcie źródła SideStore.",
+          "date": "2026-12-19T23:19:40Z",
+          "localizedDescription": "Szkolny.eu iOS v1.2.0 (arm64): oryginalny interfejs Szkolny.eu Material 3 (wysuwany drawer z nagłówkiem konta, proporcjonalna siatka planu lekcji, zwijane przedmioty ocen, AttendanceBar), Znajomi, załączniki w notatkach oraz oficjalne źródło SideStore / AltStore.",
           "downloadURL": "https://github.com/Rutra09/szkolny-ios/releases/download/v1.2.0/Szkolny-iOS-SideStore.ipa",
-          "size": 6259822,
+          "size": 6259821,
+          "sha256": "8c9ae519b7dc5b4beb8444a79260a593f460aaebefe9ac9ecad2c12f0cf25e84",
           "minOSVersion": "17.0"
         },
         {
@@ -54,10 +55,10 @@
   ],
   "news": [
     {
-      "title": "Szkolny.eu 1.2.0 — Oryginalny UI i źródło SideStore",
+      "title": "Szkolny.eu 1.2.0",
       "identifier": "szkolny-ios-release-1-2-0",
-      "caption": "Nowy interfejs wzorowany na oryginalnym Szkolny.eu (Material 3) oraz automatyczne aktualizacje przez SideStore.",
-      "date": "2026-12-20T00:00:00+01:00",
+      "caption": "Szkolny.eu iOS v1.2.0 (arm64): oryginalny interfejs Szkolny.eu Material 3 (wysuwany drawer z nagłówkiem konta, proporcjonalna siatka planu lekcji, zwijane przedmioty ocen, AttendanceBar), Znajomi, załączniki w notatkach oraz oficjalne źródło SideStore / AltStore.",
+      "date": "2026-12-19T23:19:40Z",
       "tintColor": "#00538C",
       "notify": true,
       "appID": "eu.szkolny.ios"
